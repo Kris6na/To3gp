@@ -375,9 +375,7 @@ class ConvertService : Service() {
     /** Samples ffmpeg's CPU, RAM, nice value and thread count about every 1.5 s (only while the UI is visible). */
     private fun startMonitor(p: Process, askedNice: Int, threadsSet: Int) {
         Thread {
-            val pid = try {
-                if (Build.VERSION.SDK_INT >= 33) p.pid().toInt() else childPid()
-            } catch (e: Exception) { -1 }
+            val pid = pidOf(p)
             if (pid <= 0) return@Thread
 
             val tck = Os.sysconf(OsConstants._SC_CLK_TCK).toDouble().coerceAtLeast(1.0)
@@ -433,7 +431,17 @@ class ConvertService : Service() {
             ?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
     } catch (e: Exception) { 0L }
 
-    /** Android 10-12 fallback: find our ffmpeg child by scanning /proc. */
+    private fun pidOf(p: Process): Int {
+        try {
+            val f = p.javaClass.getDeclaredField("pid")
+            f.isAccessible = true
+            val v = f.getInt(p)
+            if (v > 0) return v
+        } catch (e: Throwable) { }
+        return childPid()
+    }
+
+    /** Fallback: find our ffmpeg child by scanning /proc. */
     private fun childPid(): Int {
         val me = android.os.Process.myPid()
         File("/proc").listFiles()?.forEach { d ->
