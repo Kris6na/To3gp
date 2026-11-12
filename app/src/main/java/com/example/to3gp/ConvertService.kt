@@ -6,14 +6,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
 import android.os.StatFs
@@ -22,6 +26,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.example.to3gp.ConvertManager.Item
 import java.io.File
+import java.io.InputStream
 import java.util.Locale
 
 /** Foreground service that runs the queue, so conversion continues in the background. */
@@ -38,6 +43,11 @@ class ConvertService : Service() {
 
     private lateinit var nm: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
+
+    // live priority switching
+    @Volatile private var ffPid = -1
+    @Volatile private var curAsked = 0
+    private var screenReceiver: BroadcastReceiver? = null
 
     private val durRe = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
     private val timeRe = Regex("""time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
@@ -89,6 +99,18 @@ class ConvertService : Service() {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "to3gp:convert")
             .also { it.acquire(6L * 60 * 60 * 1000) }
 
+        // Re-apply priority when the screen turns on/off (matters for Auto mode)
+        screenReceiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) { applyPriorityNow() }
+        }
+        registerReceiver(
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+        )
+
         ConvertManager.changed()
         Thread { work(todo) }.start()
     }
@@ -97,17 +119,23 @@ class ConvertService : Service() {
         var ok = 0
         var failed = 0
         try {
-            for ((n, item) in todo.withIndex()) {
-                if (ConvertManager.cancelAll) break
-                if (item.cancel) { setStatus(item, "stopped"); continue }
-                setStatus(item, "converting")
-                updateNotification(n + 1, todo.size, item.name, 0)
-                val err = convertOne(item, n + 1, todo.size)
-                when {
-                    err == null -> { setStatus(item, "done"); ok++ }
-                    ConvertManager.cancelAll || item.cancel -> setStatus(item, "stopped")
-                    else -> { setStatus(item, "failed", err); failed++ }
+            var batch = todo
+            while (batch.isNotEmpty() && !ConvertManager.cancelAll) {
+                for ((n, item) in batch.withIndex()) {
+                    if (ConvertManager.cancelAll) break
+                    if (item.cancel) { setStatus(item, "stopped"); continue }
+                    setStatus(item, "converting")
+                    updateNotification(n + 1, batch.size, item.name, 0)
+                    val err = convertOne(item, n + 1, batch.size)
+                    when {
+                        err == null -> { setStatus(item, "done"); item.closeFd(); ok++ }
+                        ConvertManager.cancelAll || item.cancel -> setStatus(item, "stopped")
+                        else -> { setStatus(item, "failed", err); failed++ }
+                    }
                 }
+                // Pick up videos added while running (for example shared from another app)
+                batch = ConvertManager.queue.filter { it.status == "waiting" }
+                batch.forEach { it.cancel = false }
             }
         } catch (t: Throwable) {
             ConvertManager.log("Error: ${t.message}")
@@ -117,6 +145,8 @@ class ConvertService : Service() {
             ConvertManager.running = false
             ConvertManager.log("$summary\nFiles are in Movies/3GP")
             ConvertManager.changed()
+            try { screenReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
+            screenReceiver = null
             wakeLock?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             nm.notify(DONE_ID, doneNotification(summary))
@@ -144,12 +174,35 @@ class ConvertService : Service() {
         }
     }
 
+    /** Changes the priority of every ffmpeg thread while it is running. */
+    private fun applyPriorityNow() {
+        val pid = ffPid
+        if (pid <= 0 || ConvertManager.currentProc == null) return
+        val prio = cpuPlan().second
+        curAsked = prio
+        try {
+            File("/proc/$pid/task").list()?.forEach { t ->
+                val tid = t.toIntOrNull() ?: return@forEach
+                try { android.os.Process.setThreadPriority(tid, prio) } catch (e: Exception) { }
+            }
+        } catch (e: Exception) { }
+    }
+
     private fun freeBytes(dir: File): Long = try {
         StatFs(dir.path).availableBytes
     } catch (e: Exception) { Long.MAX_VALUE }
 
     private fun copyToCache(item: Item, dst: File): Boolean {
-        contentResolver.openInputStream(item.uri)!!.use { i ->
+        val pfd = item.pfd
+        val src: InputStream = if (pfd != null) {
+            // Shared video: use the descriptor we kept open (the URI permission may be gone)
+            val s = ParcelFileDescriptor.AutoCloseInputStream(pfd.dup())
+            try { s.channel.position(0) } catch (e: Exception) { }
+            s
+        } else {
+            contentResolver.openInputStream(item.uri)!!
+        }
+        src.use { i ->
             dst.outputStream().use { o ->
                 val buf = ByteArray(256 * 1024)
                 while (true) {
@@ -166,7 +219,10 @@ class ConvertService : Service() {
     /** Returns null on success, otherwise a short error message. */
     private fun convertOne(item: Item, index: Int, total: Int): String? {
         val allFiles = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
-        val directIn: String? = if (allFiles) ConvertManager.resolvePath(this, item.uri) else null
+        val pr = Presets.current(this)
+        val directIn: String? = if (allFiles) {
+            item.path?.takeIf { File(it).canRead() } ?: ConvertManager.resolvePath(this, item.uri)
+        } else null
         val directOut = allFiles
         val safeName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
 
@@ -175,7 +231,7 @@ class ConvertService : Service() {
         var partOut: File? = null
         try {
             // ---- storage check ----
-            val est = ConvertManager.estimateOutputBytes(item.durationMs)
+            val est = ConvertManager.estimateOutputBytes(item.durationMs, pr.totalBps)
             val inSize = if (item.sizeBytes > 0) item.sizeBytes else 0L
             val needCopy = directIn == null || !directOut
             val required: Long
@@ -236,15 +292,16 @@ class ConvertService : Service() {
                 "-i", inputPath,
                 "-map", "0:v:0", "-map", "0:a:0?", "-sn",
                 // fps first: later filters only process the frames that are kept
-                "-vf", "fps=15,scale=176:144:force_original_aspect_ratio=decrease," +
-                        "pad=176:144:(ow-iw)/2:(oh-ih)/2,setsar=1",
-                "-c:v", "h263", "-b:v", "128k", "-threads", t,
-                "-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1", "-b:a", "12.2k",
+                "-vf", "fps=${pr.fps},scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease," +
+                        "pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                "-c:v", pr.codec, "-b:v", pr.vBitrate, "-threads", t,
+                "-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1", "-b:a", pr.aBitrate,
                 "-f", "3gp", outputPath
             )
 
             synchronized(this) {
                 lIdx = index; lTotal = total; lName = item.name
+                lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.codec}"
                 lTimeSec = 0.0; lDurSec = 0.0
                 lFrame = "-"; lFps = "-"; lSize = "-"; lSpeed = "-"
                 lCpu = "measuring..."; lRam = "measuring..."; lFree = "-"
@@ -258,6 +315,8 @@ class ConvertService : Service() {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             ConvertManager.currentProc = p
             if (ConvertManager.cancelAll || item.cancel) p.destroy()
+            curAsked = prio
+            ffPid = pidOf(p)
             startMonitor(p, prio, threads)
 
             var last = ""
@@ -288,6 +347,7 @@ class ConvertService : Service() {
             }
             val code = p.waitFor()
             liveOn = false
+            ffPid = -1
             ConvertManager.currentProc = null
 
             if (ConvertManager.cancelAll || item.cancel) return "stopped"
@@ -327,6 +387,7 @@ class ConvertService : Service() {
     private var lIdx = 0
     private var lTotal = 0
     private var lName = ""
+    private var lPreset = "-"
     private var lTimeSec = 0.0
     private var lDurSec = 0.0
     private var lFrame = "-"
@@ -361,6 +422,7 @@ class ConvertService : Service() {
         ConvertManager.log(
             "Converting $lIdx of $lTotal\n" +
                     "$name\n" +
+                    "Preset  $lPreset\n" +
                     "Time    $timeTxt\n" +
                     "Speed   $lSpeed | $lFps fps | frame $lFrame\n" +
                     "Output  $lSize\n" +
@@ -412,7 +474,7 @@ class ConvertService : Service() {
                     lRam = "ffmpeg ${ffRam / 1024} MB | app ${appRam / 1024} MB"
                     lFree = "RAM ${ConvertManager.fmtSize(mi.availMem)} | " +
                             "disk ${ConvertManager.fmtSize(disk)}"
-                    lMode = "${modeName()} | nice ${st.nice} (asked $askedNice)"
+                    lMode = "${modeName()} | nice ${st.nice} (asked $curAsked)"
                     lThreads = "$threadsSet set | ${st.threads} running"
                 }
                 publish()

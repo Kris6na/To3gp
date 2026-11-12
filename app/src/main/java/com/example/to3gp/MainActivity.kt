@@ -21,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.example.to3gp.ConvertManager.Item
 
 class MainActivity : Activity() {
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var startBtn: Button
     private lateinit var clearBtn: Button
     private lateinit var cpuBtn: Button
+    private lateinit var presetBtn: Button
     private lateinit var permBtn: Button
     private lateinit var summaryView: TextView
     private lateinit var queueList: LinearLayout
@@ -73,9 +75,28 @@ class MainActivity : Activity() {
         clearBtn = Button(this).apply {
             text = "Clear queue"
             setOnClickListener {
+                ConvertManager.queue.forEach { it.closeFd() }
                 ConvertManager.queue.clear()
                 ConvertManager.log("")
                 refreshAll()
+            }
+        }
+        presetBtn = Button(this).apply {
+            setOnClickListener {
+                val cur = Presets.current(this@MainActivity)
+                val labels = Presets.all.map {
+                    it.label + "  (~" + ConvertManager.fmtSize(it.totalBps * 60L / 8) + "/min)"
+                }.toTypedArray()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Quality preset")
+                    .setSingleChoiceItems(labels, Presets.all.indexOf(cur)) { d, which ->
+                        prefs().edit().putString("preset", Presets.all[which].id).apply()
+                        updatePresetLabel()
+                        refreshAll()
+                        d.dismiss()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             }
         }
         cpuBtn = Button(this).apply {
@@ -108,6 +129,7 @@ class MainActivity : Activity() {
         root.addView(addBtn)
         root.addView(startBtn)
         root.addView(clearBtn)
+        root.addView(presetBtn)
         root.addView(cpuBtn)
         root.addView(permBtn)
         root.addView(summaryView)
@@ -118,11 +140,19 @@ class MainActivity : Activity() {
         root.addView(logView)
         setContentView(root)
         updateCpuLabel()
+        updatePresetLabel()
+        if (savedInstanceState == null) handleShare(intent)
 
         // Ask for "All files access" on first launch (Android 11+, incl. Android 16)
         if (savedInstanceState == null && Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) {
             requestAllFilesAccess()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
     }
 
     override fun onStart() {
@@ -167,7 +197,7 @@ class MainActivity : Activity() {
     @Deprecated("Simple picker flow")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 1 || resultCode != RESULT_OK || data == null || ConvertManager.running) return
+        if (requestCode != 1 || resultCode != RESULT_OK || data == null) return
 
         val uris = mutableListOf<Uri>()
         data.clipData?.let { clip ->
@@ -175,30 +205,63 @@ class MainActivity : Activity() {
         }
         if (uris.isEmpty()) data.data?.let { uris.add(it) }
 
+        addUris(uris, false)
+    }
+
+    /** Adds videos to the queue. For shared videos we keep the file open so access can't expire. */
+    private fun addUris(uris: List<Uri>, shared: Boolean): Int {
         val added = mutableListOf<Item>()
         for (uri in uris) {
             if (ConvertManager.queue.any { it.uri == uri }) continue
             val item = Item(uri, displayName(uri))
+            if (shared) {
+                try { item.pfd = contentResolver.openFileDescriptor(uri, "r") } catch (e: Exception) { }
+            }
             ConvertManager.queue.add(item)
             added.add(item)
         }
         refreshAll()
 
-        // Read size and duration in the background, then refresh
+        // Read size, duration and path in the background, then refresh
         Thread {
             added.forEach { ConvertManager.loadInfo(this, it) }
             handler.post { refreshAll() }
         }.start()
+        return added.size
+    }
+
+    /** Handles "Share" from Gallery, WhatsApp, file managers, etc. */
+    @Suppress("DEPRECATION")
+    private fun handleShare(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val uris = ArrayList<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.add(it) }
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+        } else return
+        if (uris.isEmpty()) {
+            intent.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        }
+        intent.action = null   // don't re-add after rotation
+        if (uris.isEmpty()) return
+        val n = addUris(uris, true)
+        Toast.makeText(this, "Added $n video(s) to the queue", Toast.LENGTH_SHORT).show()
     }
 
     private fun displayName(uri: Uri): String {
         var name = "video"
-        contentResolver.query(uri, null, null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (i >= 0) name = c.getString(i).substringBeforeLast('.')
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (i >= 0) name = c.getString(i).substringBeforeLast('.')
+                }
             }
-        }
+        } catch (e: Exception) { }
         return name
     }
 
@@ -212,6 +275,12 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun updatePresetLabel() {
+        presetBtn.text = "Quality: " + Presets.current(this).label
+    }
+
+    private fun bps(): Int = Presets.current(this).totalBps
+
     private fun freeBytes(): Long = try {
         StatFs(Environment.getExternalStorageDirectory().path).availableBytes
     } catch (e: Exception) { 0L }
@@ -221,8 +290,9 @@ class MainActivity : Activity() {
 
     private fun refreshAll() {
         val r = ConvertManager.running
-        addBtn.isEnabled = !r
         clearBtn.isEnabled = !r
+        presetBtn.isEnabled = !r
+        cpuBtn.isEnabled = !r
         startBtn.text = if (r) "Stop all" else "Start queue"
         renderQueue()
         updateSummary()
@@ -233,7 +303,7 @@ class MainActivity : Activity() {
         summaryView.text = if (todo.isEmpty()) {
             "Free space: ${ConvertManager.fmtSize(freeBytes())}"
         } else {
-            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs) }
+            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bps()) }
             "${todo.size} to convert, estimated output ~${ConvertManager.fmtSize(est)}, " +
                     "free space ${ConvertManager.fmtSize(freeBytes())}"
         }
@@ -294,7 +364,7 @@ class MainActivity : Activity() {
             val info = mutableListOf<String>()
             if (item.sizeBytes > 0) info.add(ConvertManager.fmtSize(item.sizeBytes))
             if (item.durationMs > 0) info.add(ConvertManager.fmtDuration(item.durationMs))
-            val est = ConvertManager.estimateOutputBytes(item.durationMs)
+            val est = ConvertManager.estimateOutputBytes(item.durationMs, bps())
             if (est > 0) info.add("-> ~" + ConvertManager.fmtSize(est))
             if (ConvertManager.isLarge(item)) info.add("(large file)")
             if (info.isNotEmpty()) {
@@ -334,6 +404,7 @@ class MainActivity : Activity() {
     /** Stop (current), Skip (waiting, while running) or Remove (when idle). */
     private fun onItemButton(item: Item) {
         if (!ConvertManager.running) {
+            item.closeFd()
             ConvertManager.queue.remove(item)
             refreshAll()
             return
@@ -356,7 +427,7 @@ class MainActivity : Activity() {
 
         val warnings = mutableListOf<String>()
         val free = freeBytes()
-        val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs) }
+        val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bps()) }
         if (free < need * 1.3 + 30L * 1024 * 1024) {
             warnings.add(
                 "Free space is ${ConvertManager.fmtSize(free)} but the output may need about " +

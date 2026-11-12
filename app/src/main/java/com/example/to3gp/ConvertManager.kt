@@ -3,12 +3,15 @@ package com.example.to3gp
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Shared state between the UI and the background service (same process). */
 object ConvertManager {
@@ -20,6 +23,13 @@ object ConvertManager {
         @Volatile var cancel = false
         @Volatile var sizeBytes = -1L
         @Volatile var durationMs = -1L
+        @Volatile var path: String? = null                 // real file path, if known
+        @Volatile var pfd: ParcelFileDescriptor? = null    // kept open for shared videos
+
+        fun closeFd() {
+            try { pfd?.close() } catch (e: Exception) { }
+            pfd = null
+        }
     }
 
     interface Listener {
@@ -28,8 +38,8 @@ object ConvertManager {
         fun onLog(text: String)
     }
 
-    // Only modified on the main thread while nothing is running.
-    val queue = mutableListOf<Item>()
+    // Thread-safe: the UI adds/removes items while the service is working through the queue.
+    val queue = CopyOnWriteArrayList<Item>()
 
     @Volatile var listener: Listener? = null
     @Volatile var running = false
@@ -41,10 +51,10 @@ object ConvertManager {
     fun progress(item: Item, p: Int) { item.progress = p; listener?.onProgress(item) }
     fun log(s: String) { logText = s; listener?.onLog(s) }
 
-    /** Video 128 kbps + audio 12.2 kbps + ~5% container overhead. */
-    fun estimateOutputBytes(durationMs: Long): Long =
+    /** Estimated output size from the preset's total bitrate, +5% container overhead. */
+    fun estimateOutputBytes(durationMs: Long, totalBps: Int): Long =
         if (durationMs <= 0) 0L
-        else (durationMs / 1000.0 * (128_000 + 12_200) / 8.0 * 1.05).toLong()
+        else (durationMs / 1000.0 * totalBps / 8.0 * 1.05).toLong()
 
     fun fmtSize(b: Long): String = when {
         b >= (1L shl 30) -> String.format(Locale.US, "%.1f GB", b / 1073741824.0)
@@ -61,25 +71,34 @@ object ConvertManager {
     fun isLarge(item: Item): Boolean =
         item.sizeBytes > (1L shl 30) || item.durationMs > 3_600_000L
 
-    /** Reads file size and duration (blocking; call from a background thread). */
+    /** Reads file size, duration and real path (blocking; call from a background thread). */
     fun loadInfo(ctx: Context, item: Item) {
-        try {
-            ctx.contentResolver.query(item.uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-                ?.use { c ->
-                    if (c.moveToFirst()) {
-                        val i = c.getColumnIndex(OpenableColumns.SIZE)
-                        if (i >= 0 && !c.isNull(i)) item.sizeBytes = c.getLong(i)
+        val fd = item.pfd
+        if (fd != null && fd.statSize > 0) {
+            item.sizeBytes = fd.statSize
+        } else {
+            try {
+                ctx.contentResolver.query(item.uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                    ?.use { c ->
+                        if (c.moveToFirst()) {
+                            val i = c.getColumnIndex(OpenableColumns.SIZE)
+                            if (i >= 0 && !c.isNull(i)) item.sizeBytes = c.getLong(i)
+                        }
                     }
-                }
-        } catch (e: Exception) { }
+            } catch (e: Exception) { }
+        }
         val r = MediaMetadataRetriever()
         try {
-            r.setDataSource(ctx, item.uri)
+            if (fd != null) r.setDataSource(fd.fileDescriptor) else r.setDataSource(ctx, item.uri)
             item.durationMs =
                 r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: -1L
         } catch (e: Exception) {
         } finally {
             try { r.release() } catch (e: Exception) { }
+        }
+        // Resolve the real path now, while the app still has access to the URI
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
+            item.path = resolvePath(ctx, item.uri)
         }
     }
 
