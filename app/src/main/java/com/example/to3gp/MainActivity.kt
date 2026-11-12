@@ -11,10 +11,12 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
@@ -24,6 +26,10 @@ class MainActivity : Activity() {
     private class Item(val uri: Uri, val name: String) {
         var status = "waiting"   // waiting, converting, done, failed, stopped
         var error: String? = null
+        var progress = 0
+        @Volatile var cancel = false
+        var bar: ProgressBar? = null
+        var pct: TextView? = null
     }
 
     private val queue = mutableListOf<Item>()
@@ -31,12 +37,15 @@ class MainActivity : Activity() {
     private lateinit var startBtn: Button
     private lateinit var clearBtn: Button
     private lateinit var permBtn: Button
-    private lateinit var queueView: TextView
+    private lateinit var queueList: LinearLayout
     private lateinit var logView: TextView
 
     @Volatile private var running = false
     @Volatile private var cancelled = false
     @Volatile private var currentProc: Process? = null
+
+    private val durRe = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
+    private val timeRe = Regex("""time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,7 +80,10 @@ class MainActivity : Activity() {
             text = "Grant all-files access"
             setOnClickListener { requestAllFilesAccess() }
         }
-        queueView = TextView(this).apply { textSize = 14f; setPadding(0, pad, 0, pad) }
+        queueList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, pad, 0, pad)
+        }
         logView = TextView(this).apply { textSize = 12f }
 
         root.addView(addBtn)
@@ -79,7 +91,7 @@ class MainActivity : Activity() {
         root.addView(clearBtn)
         root.addView(permBtn)
         root.addView(
-            ScrollView(this).apply { addView(queueView) },
+            ScrollView(this).apply { addView(queueList) },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
@@ -146,14 +158,69 @@ class MainActivity : Activity() {
         return name
     }
 
+    /** Rebuilds the queue list: one row per video with its own progress bar and % label. */
     private fun renderQueue() {
-        queueView.text = if (queue.isEmpty()) {
-            "Queue is empty. Tap \"Add videos\"."
-        } else {
-            queue.mapIndexed { i, it ->
-                val err = if (it.status == "failed" && it.error != null) "\n     ${it.error}" else ""
-                "${i + 1}. [${it.status}] ${it.name}$err"
-            }.joinToString("\n")
+        queueList.removeAllViews()
+        if (queue.isEmpty()) {
+            queueList.addView(TextView(this).apply { text = "Queue is empty. Tap \"Add videos\"." })
+            return
+        }
+        val dp = resources.displayMetrics.density
+        queue.forEachIndexed { i, item ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 0, 0, (14 * dp).toInt())
+            }
+            val title = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            title.addView(
+                TextView(this).apply { text = "${i + 1}. ${item.name}  [${item.status}]" },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val label = when {
+                item.status == "converting" -> "Stop"
+                running && item.status == "waiting" -> "Skip"
+                !running -> "Remove"
+                else -> null
+            }
+            if (label != null) {
+                title.addView(Button(this).apply {
+                    text = label
+                    textSize = 12f
+                    minHeight = 0
+                    minimumHeight = 0
+                    minWidth = 0
+                    minimumWidth = 0
+                    setOnClickListener { onItemButton(item) }
+                })
+            }
+            row.addView(title)
+
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = item.progress
+            }
+            val pct = TextView(this).apply {
+                text = "${item.progress}%"
+                minWidth = (48 * dp).toInt()
+                gravity = Gravity.END
+            }
+            line.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(pct)
+            row.addView(line)
+
+            if (item.status == "failed" && item.error != null) {
+                row.addView(TextView(this).apply { text = item.error; textSize = 12f })
+            }
+            item.bar = bar
+            item.pct = pct
+            queueList.addView(row)
         }
     }
 
@@ -163,7 +230,8 @@ class MainActivity : Activity() {
         running = r
         addBtn.isEnabled = !r
         clearBtn.isEnabled = !r
-        startBtn.text = if (r) "Stop" else "Start queue"
+        startBtn.text = if (r) "Stop all" else "Start queue"
+        renderQueue()
         if (r) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -171,7 +239,26 @@ class MainActivity : Activity() {
     private fun setStatus(item: Item, status: String, error: String? = null) = runOnUiThread {
         item.status = status
         item.error = error
+        if (status == "converting") item.progress = 0
+        if (status == "done") item.progress = 100
         renderQueue()
+    }
+
+    private fun setProgress(item: Item, p: Int) = runOnUiThread {
+        item.progress = p
+        item.bar?.progress = p
+        item.pct?.text = "$p%"
+    }
+
+    /** Stop (current), Skip (waiting while running) or Remove (when idle). */
+    private fun onItemButton(item: Item) {
+        if (!running) {
+            queue.remove(item)
+            renderQueue()
+            return
+        }
+        item.cancel = true
+        if (item.status == "converting") currentProc?.destroy()
     }
 
     private fun onStartStop() {
@@ -186,6 +273,7 @@ class MainActivity : Activity() {
             return
         }
         cancelled = false
+        todo.forEach { it.cancel = false }
         setRunning(true)
 
         Thread {
@@ -193,11 +281,12 @@ class MainActivity : Activity() {
             var failed = 0
             for ((n, item) in todo.withIndex()) {
                 if (cancelled) break
+                if (item.cancel) { setStatus(item, "stopped"); continue }
                 setStatus(item, "converting")
                 val err = convertOne(item, n + 1, todo.size)
                 when {
                     err == null -> { setStatus(item, "done"); ok++ }
-                    cancelled -> setStatus(item, "stopped")
+                    cancelled || item.cancel -> setStatus(item, "stopped")
                     else -> { setStatus(item, "failed", err); failed++ }
                 }
             }
@@ -209,6 +298,10 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun secs(m: MatchResult): Double =
+        m.groupValues[1].toDouble() * 3600 + m.groupValues[2].toDouble() * 60 +
+                m.groupValues[3].toDouble()
+
     /** Returns null on success, otherwise a short error message. */
     private fun convertOne(item: Item, index: Int, total: Int): String? {
         val input = File(cacheDir, "in.tmp")
@@ -219,6 +312,7 @@ class MainActivity : Activity() {
                 input.outputStream().use { o -> i.copyTo(o) }
             }
             output.delete()
+            if (cancelled || item.cancel) return "stopped"
 
             val ffmpeg = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
             val cmd = listOf(
@@ -234,14 +328,23 @@ class MainActivity : Activity() {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             currentProc = p
             var last = ""
+            var duration = 0.0
+            var lastPct = -1
             p.inputStream.bufferedReader().forEachLine { line ->
                 if (line.isNotBlank()) last = line.trim()
-                if (line.contains("time=")) log("Converting $index of $total\n${line.trim()}")
+                if (duration == 0.0) durRe.find(line)?.let { duration = secs(it) }
+                timeRe.find(line)?.let { m ->
+                    if (duration > 0) {
+                        val pct = ((secs(m) / duration) * 100).toInt().coerceIn(0, 99)
+                        if (pct != lastPct) { lastPct = pct; setProgress(item, pct) }
+                    }
+                    log("Converting $index of $total\n${line.trim()}")
+                }
             }
             val code = p.waitFor()
             currentProc = null
 
-            if (cancelled) return "stopped"
+            if (cancelled || item.cancel) return "stopped"
             if (code != 0 || !output.exists()) return "ffmpeg exit $code: $last"
 
             val safeName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")

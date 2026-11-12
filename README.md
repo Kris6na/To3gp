@@ -50,3 +50,8 @@ and the version number increases with each GitHub run. Install each new APK over
 App code: MIT (see `LICENSE`; put your name in the copyright line).
 Bundled ffmpeg: LGPL v3. See `THIRD_PARTY_NOTICES.md` and `licenses/`.
 If you distribute the APK, keep these files with it (for example, link to the repo).
+
+## Stopping
+- **Stop all** (the Start button while running) halts the current video and the rest of the queue.
+- Each video has its own button: **Stop** (current one, queue carries on), **Skip** (waiting one),
+  or **Remove** (when the queue is idle). Stopped/failed items can be retried with Start queue.

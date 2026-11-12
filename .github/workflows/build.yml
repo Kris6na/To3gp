@@ -1,5 +1,7 @@
 name: Build APK
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -15,9 +17,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Accept Android licenses
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-        
+      - uses: android-actions/setup-android@v3
+
       - name: Cache ffmpeg build
         id: ffcache
         uses: actions/cache@v4
