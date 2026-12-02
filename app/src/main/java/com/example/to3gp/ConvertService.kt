@@ -238,7 +238,7 @@ class ConvertService : Service() {
     /** Returns null on success, otherwise a short error message. */
     private fun convertOne(item: Item, index: Int, total: Int): String? {
         val allFiles = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
-        val pr = Presets.current(this)
+        val pr = item.own ?: Presets.current(this)
         val directIn: String? = if (allFiles) {
             item.path?.takeIf { File(it).canRead() } ?: ConvertManager.resolvePath(this, item.uri)
         } else null
@@ -305,22 +305,30 @@ class ConvertService : Service() {
             val (threads, prio) = cpuPlan()
             val t = threads.toString()
             val ffmpeg = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
-            val cmd = listOf(
+            val cmd = ArrayList<String>()
+            cmd.addAll(listOf(
                 ffmpeg.absolutePath, "-nostdin", "-y",
                 "-threads", t, "-filter_threads", t,
                 "-i", inputPath,
-                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-map_metadata", "-1",
+                "-map", "0:v:0"
+            ))
+            // the audio stream chosen for this video (the "?" keeps silent videos working)
+            if (pr.aCodec != "none") cmd.addAll(listOf("-map", "0:a:${item.audioTrack}?"))
+            cmd.addAll(listOf(
+                "-sn", "-map_metadata", "-1",
                 // fps first: later filters only process the frames that are kept
                 "-vf", "fps=${pr.fps},scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease," +
                         "pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
-                "-c:v", pr.codec, "-b:v", pr.vBitrate, "-threads", t,
-                "-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1", "-b:a", pr.aBitrate,
-                "-f", "3gp", outputPath
-            )
+                "-c:v", pr.codec, "-b:v", pr.vBitrate,
+                // hard cap: stops bitrate spikes that make some phones refuse to play the file
+                "-maxrate", pr.vBitrate, "-bufsize", pr.vBitrate, "-threads", t
+            ))
+            cmd.addAll(pr.audioArgs())
+            cmd.addAll(listOf("-f", "3gp", outputPath))
 
             synchronized(this) {
                 lIdx = index; lTotal = total; lName = item.name
-                lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.codec}"
+                lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.codec} | audio ${pr.aCodec}"
                 lTimeSec = 0.0; lDurSec = 0.0
                 lFrame = "-"; lFps = "-"; lSize = "-"; lSpeed = "-"
                 lCpu = "measuring..."; lRam = "measuring..."; lFree = "-"

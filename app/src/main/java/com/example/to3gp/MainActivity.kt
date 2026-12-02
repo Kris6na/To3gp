@@ -16,10 +16,13 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.example.to3gp.ConvertManager.Item
@@ -84,16 +87,21 @@ class MainActivity : Activity() {
         presetBtn = Button(this).apply {
             setOnClickListener {
                 val cur = Presets.current(this@MainActivity)
-                val labels = Presets.all.map {
+                val labels = (Presets.all.map {
                     it.label + "  (~" + ConvertManager.fmtSize(it.totalBps * 60L / 8) + "/min)"
-                }.toTypedArray()
+                } + "Custom settings...").toTypedArray()
+                val checked = if (cur.id == "custom") Presets.all.size else Presets.all.indexOf(cur)
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Quality preset")
-                    .setSingleChoiceItems(labels, Presets.all.indexOf(cur)) { d, which ->
-                        prefs().edit().putString("preset", Presets.all[which].id).apply()
-                        updatePresetLabel()
-                        refreshAll()
+                    .setSingleChoiceItems(labels, checked) { d, which ->
                         d.dismiss()
+                        if (which >= Presets.all.size) {
+                            showCustomDialog()
+                        } else {
+                            prefs().edit().putString("preset", Presets.all[which].id).apply()
+                            updatePresetLabel()
+                            refreshAll()
+                        }
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -279,7 +287,7 @@ class MainActivity : Activity() {
         presetBtn.text = "Quality: " + Presets.current(this).label
     }
 
-    private fun bps(): Int = Presets.current(this).totalBps
+    private fun bpsOf(item: Item): Int = (item.own ?: Presets.current(this)).totalBps
 
     private fun freeBytes(): Long = try {
         StatFs(Environment.getExternalStorageDirectory().path).availableBytes
@@ -303,7 +311,7 @@ class MainActivity : Activity() {
         summaryView.text = if (todo.isEmpty()) {
             "Free space: ${ConvertManager.fmtSize(freeBytes())}"
         } else {
-            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bps()) }
+            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
             "${todo.size} to convert, estimated output ~${ConvertManager.fmtSize(est)}, " +
                     "free space ${ConvertManager.fmtSize(freeBytes())}"
         }
@@ -364,7 +372,7 @@ class MainActivity : Activity() {
             val info = mutableListOf<String>()
             if (item.sizeBytes > 0) info.add(ConvertManager.fmtSize(item.sizeBytes))
             if (item.durationMs > 0) info.add(ConvertManager.fmtDuration(item.durationMs))
-            val est = ConvertManager.estimateOutputBytes(item.durationMs, bps())
+            val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
             if (est > 0) info.add("-> ~" + ConvertManager.fmtSize(est))
             if (ConvertManager.isLarge(item)) info.add("(large file)")
             if (info.isNotEmpty()) {
@@ -372,6 +380,27 @@ class MainActivity : Activity() {
                     text = info.joinToString("  ")
                     textSize = 11f
                 })
+            }
+
+            if (item.status != "converting" && item.status != "done") {
+                val cfg = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                cfg.addView(
+                    TextView(this).apply { text = settingsSummary(item); textSize = 11f },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                cfg.addView(Button(this).apply {
+                    text = "Config"
+                    textSize = 12f
+                    minHeight = 0
+                    minimumHeight = 0
+                    minWidth = 0
+                    minimumWidth = 0
+                    setOnClickListener { showCustomDialog(item) }
+                })
+                row.addView(cfg)
             }
 
             val line = LinearLayout(this).apply {
@@ -397,6 +426,131 @@ class MainActivity : Activity() {
             }
             queueList.addView(row)
         }
+    }
+
+    // ---------- audio track and custom settings ----------
+
+    private fun settingsSummary(item: Item): String {
+        val ov = item.own
+        var s = if (ov != null) "Own settings: " + ov.label.removePrefix("Custom: ") else "Default settings"
+        if (item.audioInfo.size > 1) {
+            val sel = item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
+            s += "\nAudio: " + item.audioInfo[sel]
+        }
+        return s
+    }
+
+    /** Custom mode (item == null) or the settings of one video (item != null). */
+    private fun showCustomDialog(item: Item? = null) {
+        val dp = resources.displayMetrics.density
+        val p = prefs()
+        val cur = if (item != null) (item.own ?: Presets.current(this)) else Presets.custom(this)
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * dp).toInt(), (8 * dp).toInt(), (20 * dp).toInt(), (8 * dp).toInt())
+        }
+        fun addSpinner(title: String, options: List<String>, selected: Int): Spinner {
+            box.addView(TextView(this).apply {
+                text = title
+                textSize = 12f
+                setPadding(0, (10 * dp).toInt(), 0, 0)
+            })
+            val s = Spinner(this)
+            s.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
+            s.setSelection(if (selected < 0) 0 else selected)
+            box.addView(s)
+            return s
+        }
+
+        if (item != null) {
+            box.addView(TextView(this).apply {
+                text = "Changes apply to this video only. \"Use default\" goes back to the main Quality setting."
+                textSize = 12f
+            })
+        }
+        val audioSp: Spinner? =
+            if (item != null && item.audioInfo.size > 1)
+                addSpinner("Audio track (language)", item.audioInfo, item.audioTrack)
+            else null
+
+        val vCodecIds = Presets.vCodecOpts.map { it.first }
+        val aCodecIds = Presets.aCodecOpts.map { it.first }
+
+        val vCodecSp = addSpinner("Video codec", Presets.vCodecOpts.map { it.second }, vCodecIds.indexOf(cur.codec))
+        val sizeSp = addSpinner(
+            "Size (H.263 only supports 128x96, 176x144, 352x288)",
+            Presets.sizeOpts, Presets.sizeOpts.indexOf("${cur.w}x${cur.h}")
+        )
+        val fpsSp = addSpinner("Frames per second", Presets.fpsOpts.map { "$it fps" }, Presets.fpsOpts.indexOf(cur.fps))
+        val vbrSp = addSpinner(
+            "Video bitrate",
+            Presets.vBrOpts.map { "$it kbps" }, Presets.vBrOpts.indexOf(cur.vBps / 1000)
+        )
+        val aCodecSp = addSpinner("Audio codec", Presets.aCodecOpts.map { it.second }, aCodecIds.indexOf(cur.aCodec))
+        val abrSp = addSpinner("Audio bitrate", Presets.amrBrOpts.map { "$it kbps" }, 0)
+
+        // The audio bitrate choices depend on the audio codec
+        val initAbr = cur.aBitrate.removeSuffix("k")
+        aCodecSp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val codec = aCodecIds[position]
+                val opts = Presets.audioBitrateOptions(codec)
+                abrSp.adapter = ArrayAdapter(
+                    this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                    opts.map { "$it kbps" }
+                )
+                abrSp.isEnabled = codec != "none"
+                val want = if (initAbr in opts) initAbr else Presets.defaultAudioBitrate(codec)
+                abrSp.setSelection(maxOf(0, opts.indexOf(want)))
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (item != null) "Settings: " + item.name else "Custom settings")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Save") { _, _ ->
+                val vCodec = vCodecIds[vCodecSp.selectedItemPosition]
+                var size = Presets.sizeOpts[sizeSp.selectedItemPosition]
+                if (vCodec == "h263" && size !in Presets.h263Sizes) {
+                    size = "176x144"
+                    Toast.makeText(
+                        this, "H.263 only supports 128x96, 176x144 and 352x288. Using 176x144.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                val fps = Presets.fpsOpts[fpsSp.selectedItemPosition]
+                val vkbps = Presets.vBrOpts[vbrSp.selectedItemPosition]
+                val aCodec = aCodecIds[aCodecSp.selectedItemPosition]
+                val abrOpts = Presets.audioBitrateOptions(aCodec)
+                val abr = abrOpts[maxOf(0, minOf(abrSp.selectedItemPosition, abrOpts.size - 1))]
+                if (item != null) {
+                    item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr)
+                    if (audioSp != null) item.audioTrack = audioSp.selectedItemPosition
+                } else {
+                    p.edit()
+                        .putString("c_vcodec", vCodec)
+                        .putString("c_size", size)
+                        .putInt("c_fps", fps)
+                        .putInt("c_vbr", vkbps)
+                        .putString("c_acodec", aCodec)
+                        .putString("c_abr", abr)
+                        .putString("preset", "custom")
+                        .apply()
+                }
+                updatePresetLabel()
+                refreshAll()
+            }
+            .setNegativeButton("Cancel", null)
+        if (item != null) {
+            builder.setNeutralButton("Use default") { _, _ ->
+                item.own = null
+                if (audioSp != null) item.audioTrack = audioSp.selectedItemPosition
+                refreshAll()
+            }
+        }
+        builder.show()
     }
 
     // ---------- actions ----------
@@ -427,7 +581,7 @@ class MainActivity : Activity() {
 
         val warnings = mutableListOf<String>()
         val free = freeBytes()
-        val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bps()) }
+        val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
         if (free < need * 1.3 + 30L * 1024 * 1024) {
             warnings.add(
                 "Free space is ${ConvertManager.fmtSize(free)} but the output may need about " +

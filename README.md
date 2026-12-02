@@ -10,13 +10,24 @@ Output goes to `Movies/3GP`.
 |---|---|---|---|
 | Very old phones | 128x96 | 10 | H.263 |
 | Standard (default) | 176x144 | 15 | H.263 |
+| Strict 64k (for stubborn old phones) | 176x144 | 15 | H.263, total under 64 kbps |
 | Larger | 352x288 | 15 | H.263 |
 | Newer phones | 320x240 | 15 | MPEG-4 |
 
-Audio is always AMR-NB, mono, 8 kHz. The **CPU** button switches between Auto (gentle while
+Audio is AMR-NB, mono, 8 kHz in the built-in presets. The **CPU** button switches between Auto (gentle while
 you use the phone), Gentle and Full speed.
 
 Requires an arm64 phone with Android 10 or newer.
+
+**Custom mode:** tap "Quality" and choose "Custom settings..." to pick the video codec
+(H.263 or MPEG-4), size, frame rate, video bitrate, and the audio codec (AMR-NB, AAC or no audio)
+with its bitrate. H.263 only supports 128x96, 176x144 and 352x288. H.264 and AMR-WB are not
+included in the bundled ffmpeg.
+
+**Per-video settings:** every waiting video has a **Config** button. There you can pick its
+audio track (for example Japanese or English, when the file has several) and give it its own
+codec, size, frame rate and bitrate. Videos you don't change follow the main Quality setting;
+"Use default" in the dialog goes back to it. Subtitles are always dropped.
 
 ## Build (no computer setup needed)
 1. Push this folder to the `main` branch of a GitHub repo.

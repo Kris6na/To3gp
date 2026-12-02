@@ -1,6 +1,8 @@
 package com.example.to3gp
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -23,6 +25,9 @@ object ConvertManager {
         @Volatile var cancel = false
         @Volatile var sizeBytes = -1L
         @Volatile var durationMs = -1L
+        @Volatile var own: Presets.Preset? = null      // own settings; null = follow the main preset
+        @Volatile var audioTrack = 0                        // which audio stream to keep (0 = first)
+        @Volatile var audioInfo: List<String> = emptyList() // one label per audio stream
         @Volatile var path: String? = null                 // real file path, if known
         @Volatile var pfd: ParcelFileDescriptor? = null    // kept open for shared videos
 
@@ -105,6 +110,31 @@ object ConvertManager {
         } catch (e: Exception) {
         } finally {
             try { r.release() } catch (e: Exception) { }
+        }
+        // List the audio streams so the user can choose one (for example Japanese or English)
+        val ex = MediaExtractor()
+        try {
+            if (fd != null) ex.setDataSource(fd.fileDescriptor) else ex.setDataSource(ctx, item.uri, null)
+            val labels = ArrayList<String>()
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (!mime.startsWith("audio/")) continue
+                var label = "Track " + (labels.size + 1)
+                if (f.containsKey(MediaFormat.KEY_LANGUAGE)) {
+                    val lang = f.getString(MediaFormat.KEY_LANGUAGE)
+                    if (lang != null && lang != "und" && lang.isNotBlank()) label += " ($lang)"
+                }
+                label += " " + mime.removePrefix("audio/")
+                if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                    label += ", " + f.getInteger(MediaFormat.KEY_CHANNEL_COUNT) + "ch"
+                }
+                labels.add(label)
+            }
+            item.audioInfo = labels
+        } catch (e: Exception) {
+        } finally {
+            try { ex.release() } catch (e: Exception) { }
         }
         // Resolve the real path now, while the app still has access to the URI
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
