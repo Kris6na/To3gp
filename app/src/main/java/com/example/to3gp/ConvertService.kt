@@ -36,6 +36,7 @@ class ConvertService : Service() {
         const val ACTION_START = "com.example.to3gp.START"
         const val ACTION_STOP = "com.example.to3gp.STOP"
         private const val CHANNEL = "convert"
+        private const val DONE_CHANNEL = "done"
         private const val NOTIF_ID = 1
         private const val DONE_ID = 2
         private const val MARGIN = 30L * 1024 * 1024
@@ -58,18 +59,29 @@ class ConvertService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onDestroy() {
+        // Safety net: never leave ffmpeg running or the wake lock held
+        ConvertManager.cancelAll = true
+        ConvertManager.currentProc?.destroyForcibly()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+
     override fun onCreate() {
         super.onCreate()
         nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Conversion progress", NotificationManager.IMPORTANCE_LOW)
         )
+        nm.createNotificationChannel(
+            NotificationChannel(DONE_CHANNEL, "Conversion finished", NotificationManager.IMPORTANCE_DEFAULT)
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             ConvertManager.cancelAll = true
-            ConvertManager.currentProc?.destroy()
+            ConvertManager.killCurrent()
             if (!ConvertManager.running) stopSelf()
         } else {
             startQueue()
@@ -94,6 +106,13 @@ class ConvertService : Service() {
         ConvertManager.running = true
         ConvertManager.cancelAll = false
         todo.forEach { it.cancel = false }
+
+        // Remove unfinished .part files left by an earlier crash or forced stop
+        try {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "3GP")
+                .listFiles { f -> f.name.endsWith(".3gp.part") }
+                ?.forEach { it.delete() }
+        } catch (e: Exception) { }
 
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "to3gp:convert")
@@ -224,7 +243,7 @@ class ConvertService : Service() {
             item.path?.takeIf { File(it).canRead() } ?: ConvertManager.resolvePath(this, item.uri)
         } else null
         val directOut = allFiles
-        val safeName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val safeName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(100).ifBlank { "video" }
 
         var tmpIn: File? = null
         var tmpOut: File? = null
@@ -290,10 +309,10 @@ class ConvertService : Service() {
                 ffmpeg.absolutePath, "-nostdin", "-y",
                 "-threads", t, "-filter_threads", t,
                 "-i", inputPath,
-                "-map", "0:v:0", "-map", "0:a:0?", "-sn",
+                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-map_metadata", "-1",
                 // fps first: later filters only process the frames that are kept
                 "-vf", "fps=${pr.fps},scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease," +
-                        "pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                        "pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
                 "-c:v", pr.codec, "-b:v", pr.vBitrate, "-threads", t,
                 "-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1", "-b:a", pr.aBitrate,
                 "-f", "3gp", outputPath
@@ -364,18 +383,29 @@ class ConvertService : Service() {
                     put(MediaStore.Video.Media.DISPLAY_NAME, "$safeName.3gp")
                     put(MediaStore.Video.Media.MIME_TYPE, "video/3gpp")
                     put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/3GP")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
                 }
                 val dest = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return "Could not create output file"
-                contentResolver.openOutputStream(dest)!!.use { o ->
-                    tmpOut!!.inputStream().use { it.copyTo(o) }
+                try {
+                    contentResolver.openOutputStream(dest)!!.use { o ->
+                        tmpOut!!.inputStream().use { it.copyTo(o) }
+                    }
+                    val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                    contentResolver.update(dest, done, null, null)
+                } catch (e: Exception) {
+                    try { contentResolver.delete(dest, null, null) } catch (x: Exception) { }
+                    throw e
                 }
             }
             return null
         } catch (e: Exception) {
             return e.message ?: e.javaClass.simpleName
         } finally {
+            ConvertManager.currentProc?.let { if (it.isAlive) it.destroyForcibly() }
             ConvertManager.currentProc = null
+            liveOn = false
+            ffPid = -1
             tmpIn?.delete()
             tmpOut?.delete()
             partOut?.delete()   // no-op after a successful rename
@@ -494,6 +524,9 @@ class ConvertService : Service() {
     } catch (e: Exception) { 0L }
 
     private fun pidOf(p: Process): Int {
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { return p.pid().toInt() } catch (e: Throwable) { }
+        }
         try {
             val f = p.javaClass.getDeclaredField("pid")
             f.isAccessible = true
@@ -564,7 +597,7 @@ class ConvertService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, DONE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("To 3GP")
             .setContentText(summary)

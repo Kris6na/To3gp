@@ -410,13 +410,13 @@ class MainActivity : Activity() {
             return
         }
         item.cancel = true
-        if (item.status == "converting") ConvertManager.currentProc?.destroy()
+        if (item.status == "converting") ConvertManager.killCurrent()
     }
 
     private fun onStartStop() {
         if (ConvertManager.running) {
             ConvertManager.cancelAll = true
-            ConvertManager.currentProc?.destroy()
+            ConvertManager.killCurrent()
             return
         }
         val todo = pending()

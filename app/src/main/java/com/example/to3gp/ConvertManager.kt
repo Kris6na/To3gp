@@ -47,6 +47,16 @@ object ConvertManager {
     @Volatile var currentProc: Process? = null
     @Volatile var logText = ""
 
+    /** Asks ffmpeg to stop; force-kills it if it is still alive after 3 seconds. */
+    fun killCurrent() {
+        val p = currentProc ?: return
+        p.destroy()
+        Thread {
+            try { Thread.sleep(3000) } catch (e: InterruptedException) { }
+            if (p.isAlive) p.destroyForcibly()
+        }.start()
+    }
+
     fun changed() { listener?.onQueueChanged() }
     fun progress(item: Item, p: Int) { item.progress = p; listener?.onProgress(item) }
     fun log(s: String) { logText = s; listener?.onLog(s) }

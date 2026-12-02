@@ -27,8 +27,8 @@ mkdir -p "$WORK" "$PREFIX"
 cd "$WORK"
 
 # --- opencore-amr (AMR-NB encoder) ---
-curl -L "https://downloads.sourceforge.net/opencore-amr/opencore-amr-${AMR_VERSION}.tar.gz" -o amr.tgz
-tar xf amr.tgz
+curl -fL --retry 3 "https://downloads.sourceforge.net/opencore-amr/opencore-amr-${AMR_VERSION}.tar.gz" -o amr.tgz
+tar xzf amr.tgz
 ( cd "opencore-amr-${AMR_VERSION}" &&
   ./configure --host=$TRIPLE --prefix="$PREFIX" --disable-shared --enable-static \
       --with-pic --disable-examples &&
