@@ -524,9 +524,6 @@ class ConvertService : Service() {
     } catch (e: Exception) { 0L }
 
     private fun pidOf(p: Process): Int {
-        if (Build.VERSION.SDK_INT >= 33) {
-            try { return p.pid().toInt() } catch (e: Throwable) { }
-        }
         try {
             val f = p.javaClass.getDeclaredField("pid")
             f.isAccessible = true
