@@ -26,6 +26,6 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          retain_days: 1 # Deletes runs older than 7 days
+          retain_days: 0 # Deletes runs older than 7 days
           keep_minimum_runs: 3 # Always keeps at least the latest run per workflow
           dry_run: false
