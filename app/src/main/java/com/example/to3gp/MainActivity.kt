@@ -179,15 +179,13 @@ class MainActivity : AppCompatActivity() {
         text: CharSequence = "",
         sizeSp: Float = T_BODY,
         medium: Boolean = (sizeSp >= T_PRIMARY),
-        color: Int = cOnSurface,
-        tabular: Boolean = false
+        color: Int = cOnSurface
     ): TextView = TextView(this).apply {
         this.text = text
         textSize = sizeSp
         typeface = if (medium) fontMedium else fontRegular
         setTextColor(color)
         includeFontPadding = false
-        if (tabular) fontFeatureSettings = "tnum"
     }
 
     /** Pixel-centered circular icon button using a FrameLayout + ImageView. */
@@ -262,7 +260,7 @@ class MainActivity : AppCompatActivity() {
             text = "Grant all-files access"
             setOnClickListener { requestAllFilesAccess() }
         }
-        summaryView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true)
+        summaryView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant)
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(2), 0, dp(8))
@@ -434,7 +432,7 @@ class MainActivity : AppCompatActivity() {
         topLine.addView(valueView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
         topLine.addView(chevron, lp(w = dp(18), h = dp(18), start = 2))
 
-        val subView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
+        val subView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -769,7 +767,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(24)
         b.textSize = if (compact) T_BODY else T_PRIMARY
-        b.typeface = if (compact) fontRegular else fontMedium
+        b.typeface = fontMedium
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -805,7 +803,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(18)
         b.textSize = T_BODY
-        b.typeface = fontRegular
+        b.typeface = fontMedium
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -977,7 +975,7 @@ class MainActivity : AppCompatActivity() {
 
             val (chipBg, chipFg) = statusChipColors(item.status)
             titleRow.addView(
-                makeText(statusText(item.status), sizeSp = T_BODY, color = chipFg).apply {
+                makeText(statusText(item.status), sizeSp = T_BODY, medium = true, color = chipFg).apply {
                     gravity = Gravity.CENTER
                     background = shape(chipBg, 999)
                     setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -1024,7 +1022,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 inner.addView(
-                    makeText(sb, sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
+                    makeText(sb, sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                     },
@@ -1036,7 +1034,7 @@ class MainActivity : AppCompatActivity() {
             val customLine = customOverrideSummary(item)
             if (customLine != null) {
                 inner.addView(
-                    makeText(formatTechLine(customLine), sizeSp = T_BODY, color = cPrimary, tabular = true).apply {
+                    makeText(formatTechLine(customLine), sizeSp = T_BODY, color = cPrimary).apply {
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
                     },
@@ -1058,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
                     setIndicatorColor(cPrimary)
                     trackColor = cSurfaceHighest
                 }
-                val pct = makeText("${item.progress}%", sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
+                val pct = makeText("${item.progress}%", sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
                     minWidth = dp(38)
                     gravity = Gravity.END
                 }
@@ -1165,7 +1163,7 @@ class MainActivity : AppCompatActivity() {
         )
         if (isDefault) {
             titleRow.addView(
-                makeText("DEFAULT", sizeSp = T_BODY, color = cOnPrimaryContainer).apply {
+                makeText("DEFAULT", sizeSp = T_BODY, medium = true, color = cOnPrimaryContainer).apply {
                     gravity = Gravity.CENTER
                     background = shape(cPrimaryContainer, 999)
                     setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -1178,7 +1176,7 @@ class MainActivity : AppCompatActivity() {
         // Technical line and normal description share the exact same font style & size (T_BODY, fontRegular)
         if (techLine != null) {
             col.addView(
-                makeText(formatTechLine(techLine), sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
+                makeText(formatTechLine(techLine), sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 },
@@ -1421,12 +1419,18 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- File Info dialog (lazy metadata + Source | Output toggle) ----------
 
-    /** Returns a compact summary only if the user customized this video's preset or audio track. */
+    /** Returns a compact summary only if the user customized this video's preset, video stream, or audio track. */
     private fun customOverrideSummary(item: Item): String? {
         val parts = mutableListOf<String>()
+        if (item.videoInfo.size > 1) {
+            val vSel = item.videoStream.coerceIn(0, item.videoInfo.size - 1)
+            parts.add("Video: ${item.videoInfo[vSel]}")
+        } else if (item.videoStream > 0) {
+            parts.add("Video: Stream ${item.videoStream + 1}")
+        }
         if (item.audioInfo.size > 1) {
-            val sel = item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
-            parts.add("Audio: ${item.audioInfo[sel]}")
+            val aSel = item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
+            parts.add("Audio: ${item.audioInfo[aSel]}")
         } else if (item.audioTrack > 0) {
             parts.add("Audio: Track ${item.audioTrack + 1}")
         }
@@ -1462,7 +1466,7 @@ class MainActivity : AppCompatActivity() {
 
         if (!isDone) {
             headerRow.addView(
-                makeText("SOURCE", sizeSp = T_BODY, color = cOnPrimaryContainer).apply {
+                makeText("SOURCE", sizeSp = T_BODY, medium = true, color = cOnPrimaryContainer).apply {
                     gravity = Gravity.CENTER
                     background = shape(cPrimaryContainer, 999)
                     setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -1502,7 +1506,7 @@ class MainActivity : AppCompatActivity() {
                 background = shape(cSurfaceLow, 999, cOutlineVariant)
                 setPadding(dp(3), dp(3), dp(3), dp(3))
             }
-            srcTabBtn = makeText("Source", sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+            srcTabBtn = makeText("Source", sizeSp = T_BODY, medium = true, color = cOnSurfaceVariant).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(9), dp(8), dp(9))
                 isClickable = true
@@ -1515,7 +1519,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            outTabBtn = makeText("Output", sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+            outTabBtn = makeText("Output", sizeSp = T_BODY, medium = true, color = cOnSurfaceVariant).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(9), dp(8), dp(9))
                 isClickable = true
@@ -1588,8 +1592,7 @@ class MainActivity : AppCompatActivity() {
                 lp(w = dp(3), h = dp(11), end = 8)
             )
             hdr.addView(
-                makeText(title, sizeSp = T_BODY, color = cPrimary).apply {
-                },
+                makeText(title, sizeSp = T_BODY, medium = true, color = cPrimary),
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
             )
             bodyBox.addView(hdr, lp())
@@ -1599,7 +1602,7 @@ class MainActivity : AppCompatActivity() {
             if (value.isBlank()) return
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                gravity = if (singleLineVal) Gravity.CENTER_VERTICAL else Gravity.TOP
                 setPadding(dp(2), dp(4), dp(2), dp(4))
             }
             row.addView(
@@ -1607,7 +1610,7 @@ class MainActivity : AppCompatActivity() {
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 12)
             )
             row.addView(
-                makeText(formatTechLine(value), sizeSp = T_BODY, color = cOnSurface, tabular = true).apply {
+                makeText(formatTechLine(value), sizeSp = T_BODY, color = cOnSurface).apply {
                     gravity = Gravity.END
                     if (singleLineVal) {
                         maxLines = 1
@@ -1643,27 +1646,50 @@ class MainActivity : AppCompatActivity() {
             }
 
             addInfoSection("FILE", first = true)
-            addInfoRow("Container", info.container)
+            addInfoRow("Format", info.container)
             if (info.sizeBytes > 0) addInfoRow("Size", ConvertManager.fmtSize(info.sizeBytes))
             if (info.durationMs > 0) addInfoRow("Duration", ConvertManager.fmtDuration(info.durationMs))
             addInfoRow("Overall bitrate", info.overallBitrate)
             addInfoRow("Path", info.displayPath, singleLineVal = false)
 
-            val v = info.video
             addInfoSection("VIDEO", first = false)
-            if (v == null) {
+            if (info.videoStreams.isEmpty()) {
                 bodyBox.addView(
-                    makeText("No video stream found", sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+                    makeText("No video streams", sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
                         setPadding(dp(2), dp(2), dp(2), dp(2))
                     }
                 )
             } else {
-                val codecTxt = if (v.profile.isNotEmpty()) "${v.codec} (${v.profile})" else v.codec
-                addInfoRow("Codec", codecTxt)
-                addInfoRow("Resolution", v.resolution)
-                addInfoRow("Frame rate", v.fps)
-                addInfoRow("Bitrate", v.bitrate)
-                addInfoRow("Pixel format", v.pixelFormat)
+                val multiVideo = info.videoStreams.size > 1
+                info.videoStreams.forEachIndexed { idx, v ->
+                    if (idx > 0) {
+                        bodyBox.addView(makeDivider(0.4f), lp(h = dp(1), top = 8, bottom = 8))
+                    }
+                    if (multiVideo) {
+                        val streamHeader = if (v.attachedPic) {
+                            "Stream ${v.index + 1} · Attached picture"
+                        } else {
+                            "Stream ${v.index + 1}"
+                        }
+                        bodyBox.addView(
+                            makeText(streamHeader, sizeSp = T_BODY, medium = true, color = cOnSurface).apply {
+                                setPadding(dp(2), dp(2), dp(2), dp(2))
+                            }
+                        )
+                    }
+                    val codecTxt = if (v.profile.isNotEmpty()) "${v.codec} (${v.profile})" else v.codec
+                    addInfoRow("Codec", codecTxt)
+                    addInfoRow("Resolution", v.resolution)
+                    addInfoRow("Frame rate", v.fps)
+                    addInfoRow("Bitrate", v.bitrate)
+                    addInfoRow("Pixel format", v.pixelFormat)
+                    if (v.lang.isNotEmpty() && !v.lang.equals("und", ignoreCase = true)) {
+                        addInfoRow("Language", v.lang)
+                    }
+                    if (v.title.isNotEmpty()) {
+                        addInfoRow("Title", v.title, singleLineVal = false)
+                    }
+                }
             }
 
             addInfoSection("AUDIO", first = false)
@@ -1674,38 +1700,43 @@ class MainActivity : AppCompatActivity() {
                     }
                 )
             } else {
+                val multiTrack = info.audioStreams.size > 1
                 info.audioStreams.forEachIndexed { idx, a ->
                     if (idx > 0) {
-                        bodyBox.addView(makeDivider(0.4f), lp(h = dp(1), top = 6, bottom = 6))
+                        bodyBox.addView(makeDivider(0.4f), lp(h = dp(1), top = 8, bottom = 8))
                     }
-                    val trackTitle = buildString {
-                        append("Track ").append(a.index + 1)
-                        if (a.lang.isNotEmpty() && !a.lang.equals("und", ignoreCase = true)) {
-                            append(" (").append(a.lang).append(")")
-                        }
-                        if (a.title.isNotEmpty()) append(" · ").append(a.title)
-                    }
-                    bodyBox.addView(
-                        makeText(trackTitle, sizeSp = T_BODY, color = cOnSurface).apply {
-                            maxLines = 2
-                            ellipsize = TextUtils.TruncateAt.END
-                        },
-                        lp(top = 2)
-                    )
-
-                    val specLine = listOf(a.codec, a.sampleRate, a.channels, a.bitrate)
-                        .filter { it.isNotEmpty() }
-                        .joinToString(" · ")
-                    if (specLine.isNotEmpty()) {
+                    if (multiTrack) {
                         bodyBox.addView(
-                            makeText(formatTechLine(specLine), sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
-                                maxLines = 2
-                            },
-                            lp(top = 3)
+                            makeText("Track ${a.index + 1}", sizeSp = T_BODY, medium = true, color = cOnSurface).apply {
+                                setPadding(dp(2), dp(2), dp(2), dp(2))
+                            }
                         )
+                    }
+                    addInfoRow("Codec", a.codec)
+                    addInfoRow("Sample rate", a.sampleRate)
+                    addInfoRow("Channel layout", a.channels)
+                    addInfoRow("Sample format", a.sampleFormat)
+                    addInfoRow("Bitrate", a.bitrate)
+                    if (a.lang.isNotEmpty() && !a.lang.equals("und", ignoreCase = true)) {
+                        addInfoRow("Language", a.lang)
+                    }
+                    if (a.title.isNotEmpty()) {
+                        addInfoRow("Title", a.title, singleLineVal = false)
                     }
                 }
             }
+        }
+
+        fun updateFileInfoWindowBounds() {
+            val win = dialog.window ?: return
+            val maxW = minOf((resources.displayMetrics.widthPixels * 0.92f).toInt(), dp(440))
+            val maxH = (resources.displayMetrics.heightPixels * 0.68f).toInt()
+            container.measure(
+                View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST)
+            )
+            val targetH = minOf(container.measuredHeight.coerceAtLeast(dp(180)), maxH)
+            win.setLayout(maxW, targetH)
         }
 
         fun showLoading() {
@@ -1732,10 +1763,13 @@ class MainActivity : AppCompatActivity() {
             val cached = if (targetOutput) item.outputMeta else item.sourceMeta
             if (cached != null) {
                 renderInfo(cached)
+                scroll.scrollTo(0, 0)
+                if (dialog.isShowing) updateFileInfoWindowBounds()
             } else {
                 loadToken++
                 val myToken = loadToken
                 showLoading()
+                if (dialog.isShowing) updateFileInfoWindowBounds()
                 Thread {
                     val info = if (targetOutput) {
                         ConvertManager.loadOutputInfo(this, item)
@@ -1745,6 +1779,8 @@ class MainActivity : AppCompatActivity() {
                     handler.post {
                         if (!dialog.isShowing || myToken != loadToken) return@post
                         renderInfo(info)
+                        scroll.scrollTo(0, 0)
+                        updateFileInfoWindowBounds()
                     }
                 }.start()
             }
@@ -1754,7 +1790,8 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         trackDialog(dialog)
         loadAndRender()
-        showSizedDialog(dialog)
+        dialog.show()
+        updateFileInfoWindowBounds()
     }
 
     // ---------- Custom settings & per-video Config ----------
@@ -1806,8 +1843,7 @@ class MainActivity : AppCompatActivity() {
                 makeText(
                     displayText,
                     sizeSp = T_PRIMARY,
-                    color = if (opt.enabled) (if (isSel) cOnSecondaryContainer else cOnSurface) else cOnSurfaceVariant,
-                    tabular = true
+                    color = if (opt.enabled) (if (isSel) cOnSecondaryContainer else cOnSurface) else cOnSurfaceVariant
                 ).apply {
                     alpha = if (opt.enabled) 1f else 0.42f
                     maxLines = 2
@@ -1856,9 +1892,12 @@ class MainActivity : AppCompatActivity() {
         var sampleRate = Presets.nearestInt(cur.aSampleRate, Presets.sampleRateOptions(aCodec))
         var channels = if (aCodec == "aac" && cur.aChannels == 2) 2 else 1
 
+        if (item != null && !item.streamsProbed) {
+            ConvertManager.ensureStreamsScanned(this, item)
+        }
         var encodingEdited = false
+        var videoStream = if (item != null) item.videoStream.coerceAtLeast(0) else 0
         var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
-        var probingTracks = false
 
         val (dialog, container) = createM3Dialog(
             title = if (item != null) "Video settings" else "Custom settings",
@@ -1885,8 +1924,7 @@ class MainActivity : AppCompatActivity() {
                 lp(w = dp(3), h = dp(11), end = 8)
             )
             hdr.addView(
-                makeText(title, sizeSp = T_BODY, color = cPrimary).apply {
-                },
+                makeText(title, sizeSp = T_BODY, medium = true, color = cPrimary),
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
             )
             rowsBox.addView(hdr, lp())
@@ -1920,7 +1958,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 setOnClickListener { onClick() }
             }
-            val valView = makeText(sizeSp = T_BODY, color = cOnSecondaryContainer, tabular = true).apply {
+            val valView = makeText(sizeSp = T_BODY, color = cOnSecondaryContainer).apply {
                 maxWidth = (resources.displayMetrics.widthPixels * 0.44f).toInt()
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1942,6 +1980,20 @@ class MainActivity : AppCompatActivity() {
 
         // ---- VIDEO section ----
         addSectionHeader("VIDEO")
+
+        val vStreamVal: TextView? = if (item != null && item.videoInfo.size > 1) {
+            addTwoColRow("Video stream") {
+                val streams = item.videoInfo
+                if (streams.size > 1) {
+                    videoStream = videoStream.coerceIn(0, streams.size - 1)
+                    val choices = streams.map { OptionChoice(it) }
+                    showOptionPicker("Video stream", choices, videoStream) { idx ->
+                        videoStream = idx
+                        refreshValues()
+                    }
+                }
+            }
+        } else null
 
         val vCodecVal = addTwoColRow("Video codec") {
             val choices = Presets.vCodecOpts.map { OptionChoice(it.second) }
@@ -2004,44 +2056,16 @@ class MainActivity : AppCompatActivity() {
         // ---- AUDIO section ----
         addSectionHeader("AUDIO")
 
-        val trackVal: TextView? = if (item != null) {
-            fun openTrackPicker(tracks: List<String>) {
-                when {
-                    tracks.isEmpty() -> {
-                        Toast.makeText(this, "No audio tracks found in this file", Toast.LENGTH_SHORT).show()
-                    }
-                    tracks.size == 1 -> {
-                        audioTrack = 0
-                        refreshValues()
-                        Toast.makeText(this, "Only 1 audio track found", Toast.LENGTH_SHORT).show()
-                    }
-                    else -> {
-                        audioTrack = audioTrack.coerceIn(0, tracks.size - 1)
-                        val choices = tracks.map { OptionChoice(it) }
-                        showOptionPicker("Audio track", choices, audioTrack) { idx ->
-                            audioTrack = idx
-                            refreshValues()
-                        }
-                    }
-                }
-            }
-
+        val trackVal: TextView? = if (item != null && item.audioInfo.size > 1) {
             addTwoColRow("Audio track") {
-                if (probingTracks) return@addTwoColRow
-                if (item.audioProbed) {
-                    openTrackPicker(item.audioInfo)
-                } else {
-                    probingTracks = true
-                    refreshValues()
-                    Thread {
-                        val tracks = ConvertManager.loadAudioTracks(this, item)
-                        handler.post {
-                            probingTracks = false
-                            if (!dialog.isShowing) return@post
-                            refreshValues()
-                            openTrackPicker(tracks)
-                        }
-                    }.start()
+                val tracks = item.audioInfo
+                if (tracks.size > 1) {
+                    audioTrack = audioTrack.coerceIn(0, tracks.size - 1)
+                    val choices = tracks.map { OptionChoice(it) }
+                    showOptionPicker("Audio track", choices, audioTrack) { idx ->
+                        audioTrack = idx
+                        refreshValues()
+                    }
                 }
             }
         } else null
@@ -2127,16 +2151,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshValues = {
-            if (item != null && trackVal != null) {
-                trackVal.text = when {
-                    probingTracks -> "Checking…"
-                    item.audioInfo.isNotEmpty() -> {
-                        val idx = audioTrack.coerceIn(0, item.audioInfo.size - 1)
-                        item.audioInfo[idx]
-                    }
-                    item.audioProbed -> "No audio"
-                    else -> "Track ${audioTrack + 1}"
-                }
+            if (item != null && vStreamVal != null && item.videoInfo.isNotEmpty()) {
+                val idx = videoStream.coerceIn(0, item.videoInfo.size - 1)
+                vStreamVal.text = item.videoInfo[idx]
+            }
+            if (item != null && trackVal != null && item.audioInfo.isNotEmpty()) {
+                val idx = audioTrack.coerceIn(0, item.audioInfo.size - 1)
+                trackVal.text = item.audioInfo[idx]
             }
             vCodecVal.text = if (vCodec == "mpeg4") "MPEG-4" else "H.263"
             sizeVal.text = size.replace('x', '×')
@@ -2165,6 +2186,7 @@ class MainActivity : AppCompatActivity() {
                 text = "Use default"
                 setOnClickListener {
                     item.own = null
+                    item.videoStream = videoStream
                     item.audioTrack = audioTrack
                     refreshAll()
                     dialog.dismiss()
@@ -2190,6 +2212,7 @@ class MainActivity : AppCompatActivity() {
                     if (encodingEdited || item.own != null) {
                         item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels)
                     }
+                    item.videoStream = videoStream
                     item.audioTrack = audioTrack
                 } else {
                     p.edit()

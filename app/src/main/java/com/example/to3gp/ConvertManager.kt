@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -25,13 +24,32 @@ import java.util.concurrent.TimeUnit
 object ConvertManager {
 
     data class VideoStreamInfo(
+        val index: Int,
+        val lang: String,
         val codec: String,
         val profile: String,
         val pixelFormat: String,
         val resolution: String,
         val fps: String,
-        val bitrate: String
-    )
+        val bitrate: String,
+        val title: String,
+        val attachedPic: Boolean = false
+    ) {
+        /** Short label used in the Video stream picker in Config. */
+        fun pickerLabel(): String {
+            val sb = StringBuilder("Stream ").append(index + 1)
+            if (lang.isNotEmpty() && !lang.equals("und", ignoreCase = true)) {
+                sb.append(" (").append(lang).append(")")
+            }
+            if (codec.isNotEmpty()) sb.append(" ").append(codec)
+            if (resolution.isNotEmpty()) sb.append(", ").append(resolution)
+            if (title.isNotEmpty()) {
+                val ttl = if (title.length > 28) title.take(28) + "…" else title
+                sb.append(" · ").append(ttl)
+            }
+            return sb.toString()
+        }
+    }
 
     data class AudioStreamInfo(
         val index: Int,
@@ -39,6 +57,7 @@ object ConvertManager {
         val codec: String,
         val sampleRate: String,
         val channels: String,
+        val sampleFormat: String,
         val bitrate: String,
         val title: String
     ) {
@@ -64,7 +83,7 @@ object ConvertManager {
         val durationMs: Long,
         val overallBitrate: String,
         val displayPath: String,
-        val video: VideoStreamInfo?,
+        val videoStreams: List<VideoStreamInfo>,
         val audioStreams: List<AudioStreamInfo>,
         val readable: Boolean = true
     )
@@ -77,9 +96,11 @@ object ConvertManager {
         @Volatile var sizeBytes = -1L
         @Volatile var durationMs = -1L
         @Volatile var own: Presets.Preset? = null           // own settings; null = follow the main preset
+        @Volatile var videoStream = 0                       // which playable video stream to keep (0 = first)
+        @Volatile var videoInfo: List<String> = emptyList() // populated by MediaExtractor on add (or Info probe)
         @Volatile var audioTrack = 0                        // which audio stream to keep (0 = first)
-        @Volatile var audioInfo: List<String> = emptyList() // populated lazily when user taps Audio track or Info
-        @Volatile var audioProbed = false                   // true once audio tracks have been scanned
+        @Volatile var audioInfo: List<String> = emptyList() // populated by MediaExtractor on add (or Info probe)
+        @Volatile var streamsProbed = false                 // true once streams/tracks have been scanned
         @Volatile var path: String? = null                  // real source file path, if known
         @Volatile var pfd: ParcelFileDescriptor? = null     // kept open for shared videos
 
@@ -134,6 +155,7 @@ object ConvertManager {
     private val fpsRe = Regex("""\b([\d.]+)\s*fps\b""", RegexOption.IGNORE_CASE)
     private val brRe = Regex("""\b(\d+)\s*kb/s\b""", RegexOption.IGNORE_CASE)
     private val srRe = Regex("""\b(\d+)\s*Hz\b""", RegexOption.IGNORE_CASE)
+    private val sampleFmtRe = Regex("""^(u8|s16|s32|s64|flt|dbl)p?$""", RegexOption.IGNORE_CASE)
 
     /** Asks ffmpeg to stop; force-kills it if it is still alive after 3 seconds. */
     fun killCurrent() {
@@ -256,9 +278,9 @@ object ConvertManager {
     }
 
     /**
-     * Fast metadata pass on queue add: resolves path, file size, and duration only.
+     * Default MediaExtractor pre-scan on queue add: resolves path, file size, duration,
+     * playable video streams, and audio tracks in a single in-process pass.
      * Videos 500 MB+ are flagged as skipped automatically.
-     * Audio tracks and detailed metadata are scanned lazily when requested in Config or Info.
      */
     fun loadInfo(ctx: Context, item: Item) {
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) {
@@ -270,44 +292,35 @@ object ConvertManager {
         if (isTooLarge(item) && item.status == "waiting") {
             item.status = "skipped"
             item.error = TOO_LARGE_REASON
+            return
         }
 
-        val fd = item.pfd
-        val r = MediaMetadataRetriever()
-        try {
-            if (fd != null) r.setDataSource(fd.fileDescriptor)
-            else if (item.path != null) r.setDataSource(item.path)
-            else r.setDataSource(ctx, item.uri)
-            item.durationMs =
-                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: -1L
-        } catch (e: Exception) {
-        } finally {
-            try { r.release() } catch (e: Exception) { }
-        }
+        ensureStreamsScanned(ctx, item)
     }
 
-    /**
-     * Lazily scans audio streams for a single video using bundled ffmpeg (with MediaExtractor fallback).
-     * Blocking — call from a background thread when the user taps Audio track in Config.
-     */
-    fun loadAudioTracks(ctx: Context, item: Item): List<String> {
-        if (item.audioProbed) return item.audioInfo
-
-        val meta = loadSourceInfo(ctx, item)
-        if (meta.audioStreams.isNotEmpty()) {
-            val labels = meta.audioStreams.map { it.pickerLabel() }
-            item.audioInfo = labels
-            item.audioProbed = true
-            return labels
+    /** Ensures duration, playable video streams, and audio tracks are scanned via MediaExtractor if not yet probed. */
+    fun ensureStreamsScanned(ctx: Context, item: Item) {
+        if (item.streamsProbed) return
+        val directPath = item.path?.takeIf { File(it).canRead() }
+        val displayPath = directPath ?: item.name
+        val extracted = probeWithMediaExtractor(
+            ctx = ctx,
+            directPath = directPath,
+            uri = item.uri,
+            pfd = item.pfd,
+            sizeBytes = item.sizeBytes,
+            fallbackDurationMs = item.durationMs,
+            displayPath = displayPath
+        )
+        if (extracted.durationMs > 0) {
+            item.durationMs = extracted.durationMs
         }
-
-        val fallback = probeWithMediaExtractor(ctx, item)
-        item.audioInfo = fallback
-        item.audioProbed = true
-        return fallback
+        item.videoInfo = extracted.videoStreams.filterNot { it.attachedPic }.map { it.pickerLabel() }
+        item.audioInfo = extracted.audioStreams.map { it.pickerLabel() }
+        item.streamsProbed = true
     }
 
-    /** Lazily probes full diagnostic metadata for the source video (cached on item.sourceMeta). */
+    /** Full FFmpeg diagnostic scan triggered only when the user opens File info (cached on item.sourceMeta). */
     fun loadSourceInfo(ctx: Context, item: Item): MediaInfo {
         item.sourceMeta?.let { return it }
 
@@ -331,16 +344,19 @@ object ConvertManager {
         val finalMeta = if (parsed.readable) {
             parsed
         } else {
-            probeFallbackMediaExtractor(ctx, directPath, item.uri, item.pfd, item.sizeBytes, item.durationMs, displayPath)
+            probeWithMediaExtractor(ctx, directPath, item.uri, item.pfd, item.sizeBytes, item.durationMs, displayPath)
         }
 
         if (item.durationMs <= 0 && finalMeta.durationMs > 0) {
             item.durationMs = finalMeta.durationMs
         }
-        if (!item.audioProbed && finalMeta.audioStreams.isNotEmpty()) {
-            item.audioInfo = finalMeta.audioStreams.map { it.pickerLabel() }
-            item.audioProbed = true
+        if (finalMeta.videoStreams.isNotEmpty()) {
+            item.videoInfo = finalMeta.videoStreams.filterNot { it.attachedPic }.map { it.pickerLabel() }
         }
+        if (finalMeta.audioStreams.isNotEmpty()) {
+            item.audioInfo = finalMeta.audioStreams.map { it.pickerLabel() }
+        }
+        item.streamsProbed = true
         if (finalMeta.readable) {
             item.sourceMeta = finalMeta
         }
@@ -372,7 +388,7 @@ object ConvertManager {
         val finalMeta = if (parsed.readable) {
             parsed
         } else if (directPath != null || item.outputUri != null) {
-            probeFallbackMediaExtractor(ctx, directPath, item.outputUri, null, sizeBytes, item.durationMs, displayPath)
+            probeWithMediaExtractor(ctx, directPath, item.outputUri, null, sizeBytes, item.durationMs, displayPath)
         } else {
             parsed
         }
@@ -388,52 +404,60 @@ object ConvertManager {
         val sb = StringBuilder()
         sb.append(itemName).append(" [").append(whichLabel).append("]\n")
         sb.append("FILE\n")
-        if (info.container.isNotEmpty()) sb.append("  Container: ").append(info.container).append('\n')
+        if (info.container.isNotEmpty()) sb.append("  Format: ").append(info.container).append('\n')
         if (info.sizeBytes > 0) sb.append("  Size: ").append(fmtSize(info.sizeBytes)).append('\n')
         if (info.durationMs > 0) sb.append("  Duration: ").append(fmtDuration(info.durationMs)).append('\n')
         if (info.overallBitrate.isNotEmpty()) sb.append("  Overall bitrate: ").append(info.overallBitrate).append('\n')
         if (info.displayPath.isNotEmpty()) sb.append("  Path: ").append(info.displayPath).append('\n')
 
-        val v = info.video
-        if (v != null) {
-            sb.append("VIDEO\n")
-            val codecTxt = if (v.profile.isNotEmpty()) "${v.codec} (${v.profile})" else v.codec
-            if (codecTxt.isNotEmpty()) sb.append("  Codec: ").append(codecTxt).append('\n')
-            if (v.resolution.isNotEmpty()) sb.append("  Resolution: ").append(v.resolution).append('\n')
-            if (v.fps.isNotEmpty()) sb.append("  Frame rate: ").append(v.fps).append('\n')
-            if (v.bitrate.isNotEmpty()) sb.append("  Bitrate: ").append(v.bitrate).append('\n')
-            if (v.pixelFormat.isNotEmpty()) sb.append("  Pixel format: ").append(v.pixelFormat).append('\n')
+        sb.append("VIDEO\n")
+        if (info.videoStreams.isEmpty()) {
+            sb.append("  None\n")
+        } else {
+            val multiVideo = info.videoStreams.size > 1
+            val vIndent = if (multiVideo) "    " else "  "
+            info.videoStreams.forEach { v ->
+                if (multiVideo) {
+                    sb.append("  Stream ").append(v.index + 1)
+                    if (v.attachedPic) sb.append(" (attached picture)")
+                    sb.append('\n')
+                }
+                val codecTxt = if (v.profile.isNotEmpty()) "${v.codec} (${v.profile})" else v.codec
+                if (codecTxt.isNotEmpty()) sb.append(vIndent).append("Codec: ").append(codecTxt).append('\n')
+                if (v.resolution.isNotEmpty()) sb.append(vIndent).append("Resolution: ").append(v.resolution).append('\n')
+                if (v.fps.isNotEmpty()) sb.append(vIndent).append("Frame rate: ").append(v.fps).append('\n')
+                if (v.bitrate.isNotEmpty()) sb.append(vIndent).append("Bitrate: ").append(v.bitrate).append('\n')
+                if (v.pixelFormat.isNotEmpty()) sb.append(vIndent).append("Pixel format: ").append(v.pixelFormat).append('\n')
+                if (v.lang.isNotEmpty() && !v.lang.equals("und", ignoreCase = true)) {
+                    sb.append(vIndent).append("Language: ").append(v.lang).append('\n')
+                }
+                if (v.title.isNotEmpty()) sb.append(vIndent).append("Title: ").append(v.title).append('\n')
+            }
         }
 
         sb.append("AUDIO\n")
         if (info.audioStreams.isEmpty()) {
             sb.append("  None\n")
         } else {
+            val multiTrack = info.audioStreams.size > 1
+            val aIndent = if (multiTrack) "    " else "  "
             info.audioStreams.forEach { a ->
-                val head = buildString {
-                    append("  Track ").append(a.index + 1)
-                    if (a.lang.isNotEmpty() && !a.lang.equals("und", ignoreCase = true)) {
-                        append(" (").append(a.lang).append(")")
-                    }
-                    if (a.title.isNotEmpty()) append(" · ").append(a.title)
+                if (multiTrack) sb.append("  Track ").append(a.index + 1).append('\n')
+                if (a.codec.isNotEmpty()) sb.append(aIndent).append("Codec: ").append(a.codec).append('\n')
+                if (a.sampleRate.isNotEmpty()) sb.append(aIndent).append("Sample rate: ").append(a.sampleRate).append('\n')
+                if (a.channels.isNotEmpty()) sb.append(aIndent).append("Channel layout: ").append(a.channels).append('\n')
+                if (a.sampleFormat.isNotEmpty()) sb.append(aIndent).append("Sample format: ").append(a.sampleFormat).append('\n')
+                if (a.bitrate.isNotEmpty()) sb.append(aIndent).append("Bitrate: ").append(a.bitrate).append('\n')
+                if (a.lang.isNotEmpty() && !a.lang.equals("und", ignoreCase = true)) {
+                    sb.append(aIndent).append("Language: ").append(a.lang).append('\n')
                 }
-                val specs = listOf(a.codec, a.sampleRate, a.channels, a.bitrate)
-                    .filter { it.isNotEmpty() }
-                    .joinToString(" · ")
-                sb.append(head).append(": ").append(specs.ifEmpty { "Unknown" }).append('\n')
+                if (a.title.isNotEmpty()) sb.append(aIndent).append("Title: ").append(a.title).append('\n')
             }
         }
         return sb.toString().trimEnd()
     }
 
-    private fun probeWithMediaExtractor(ctx: Context, item: Item): List<String> {
-        val m = probeFallbackMediaExtractor(
-            ctx, item.path, item.uri, item.pfd, item.sizeBytes, item.durationMs, item.path ?: item.name
-        )
-        return m.audioStreams.map { it.pickerLabel() }
-    }
-
-    private fun probeFallbackMediaExtractor(
+    private fun probeWithMediaExtractor(
         ctx: Context,
         directPath: String?,
         uri: Uri?,
@@ -448,9 +472,9 @@ object ConvertManager {
                 pfd != null -> ex.setDataSource(pfd.fileDescriptor)
                 directPath != null -> ex.setDataSource(directPath)
                 uri != null -> ex.setDataSource(ctx, uri, null)
-                else -> return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, null, emptyList(), readable = false)
+                else -> return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, emptyList(), emptyList(), readable = false)
             }
-            var video: VideoStreamInfo? = null
+            val videos = ArrayList<VideoStreamInfo>()
             val audios = ArrayList<AudioStreamInfo>()
             var durMs = fallbackDurationMs
 
@@ -460,18 +484,24 @@ object ConvertManager {
                 if (durMs <= 0 && f.containsKey(MediaFormat.KEY_DURATION)) {
                     durMs = f.getLong(MediaFormat.KEY_DURATION) / 1000L
                 }
-                if (mime.startsWith("video/") && video == null) {
+                if (mime.startsWith("video/")) {
+                    val lang = if (f.containsKey(MediaFormat.KEY_LANGUAGE)) (f.getString(MediaFormat.KEY_LANGUAGE) ?: "") else ""
                     val w = if (f.containsKey(MediaFormat.KEY_WIDTH)) f.getInteger(MediaFormat.KEY_WIDTH) else 0
                     val h = if (f.containsKey(MediaFormat.KEY_HEIGHT)) f.getInteger(MediaFormat.KEY_HEIGHT) else 0
                     val fps = if (f.containsKey(MediaFormat.KEY_FRAME_RATE)) "${f.getInteger(MediaFormat.KEY_FRAME_RATE)} fps" else ""
                     val br = if (f.containsKey(MediaFormat.KEY_BIT_RATE)) "${f.getInteger(MediaFormat.KEY_BIT_RATE) / 1000} kbps" else ""
-                    video = VideoStreamInfo(
-                        codec = prettyMime(mime),
-                        profile = "",
-                        pixelFormat = "",
-                        resolution = if (w > 0 && h > 0) "${w}×$h" else "",
-                        fps = fps,
-                        bitrate = br
+                    videos.add(
+                        VideoStreamInfo(
+                            index = videos.size,
+                            lang = lang,
+                            codec = prettyMime(mime),
+                            profile = "",
+                            pixelFormat = "",
+                            resolution = if (w > 0 && h > 0) "${w}×$h" else "",
+                            fps = fps,
+                            bitrate = br,
+                            title = ""
+                        )
                     )
                 } else if (mime.startsWith("audio/")) {
                     val lang = if (f.containsKey(MediaFormat.KEY_LANGUAGE)) (f.getString(MediaFormat.KEY_LANGUAGE) ?: "") else ""
@@ -480,17 +510,17 @@ object ConvertManager {
                         when (val c = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) {
                             1 -> "mono"
                             2 -> "stereo"
-                            else -> "${c}ch"
+                            else -> "${c} channels"
                         }
                     } else ""
                     val br = if (f.containsKey(MediaFormat.KEY_BIT_RATE)) "${f.getInteger(MediaFormat.KEY_BIT_RATE) / 1000} kbps" else ""
-                    audios.add(AudioStreamInfo(audios.size, lang, prettyMime(mime), sr, ch, br, ""))
+                    audios.add(AudioStreamInfo(audios.size, lang, prettyMime(mime), sr, ch, "", br, ""))
                 }
             }
-            val ok = video != null || audios.isNotEmpty()
-            MediaInfo("", sizeBytes, durMs, "", displayPath, video, audios, readable = ok)
+            val ok = videos.isNotEmpty() || audios.isNotEmpty()
+            MediaInfo("", sizeBytes, durMs, "", displayPath, videos, audios, readable = ok)
         } catch (e: Exception) {
-            MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, null, emptyList(), readable = false)
+            MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, emptyList(), emptyList(), readable = false)
         } finally {
             try { ex.release() } catch (e: Exception) { }
         }
@@ -520,7 +550,7 @@ object ConvertManager {
     ): MediaInfo {
         val ffmpeg = File(ctx.applicationInfo.nativeLibraryDir, "libffmpeg.so")
         if (!ffmpeg.exists()) {
-            return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, null, emptyList(), readable = false)
+            return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, emptyList(), emptyList(), readable = false)
         }
 
         val lines = if (directPath != null) {
@@ -550,7 +580,7 @@ object ConvertManager {
         }
 
         if (lines.isEmpty()) {
-            return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, null, emptyList(), readable = false)
+            return MediaInfo("", sizeBytes, fallbackDurationMs, "", displayPath, emptyList(), emptyList(), readable = false)
         }
         return parseFfmpegMediaInfo(lines, sizeBytes, fallbackDurationMs, displayPath, is3gpOutput)
     }
@@ -688,11 +718,12 @@ object ConvertManager {
         var majorBrand = ""
         var durationMs = -1L
         var overallBitrate = ""
-        var video: VideoStreamInfo? = null
+        val videos = ArrayList<VideoStreamInfo>()
         val audios = ArrayList<AudioStreamInfo>()
 
         var seenInput = false
         var seenAnyStream = false
+        var curVideoIdx = -1
         var curAudioIdx = -1
         var inStreamMeta = false
 
@@ -729,47 +760,61 @@ object ConvertManager {
                 val parts = splitOutsideParens(rest)
                 inStreamMeta = false
 
-                if (kind == "Video" && video == null) {
+                if (kind == "Video") {
                     val (codec, prof) = formatCodecAndProfile(parts.firstOrNull() ?: "")
                     val pix = parts.getOrNull(1)?.substringBefore('(')?.trim() ?: ""
                     val res = resRe.find(rest)?.let { "${it.groupValues[1]}×${it.groupValues[2]}" } ?: ""
                     val fps = fpsRe.find(rest)?.let { "${it.groupValues[1]} fps" } ?: ""
                     val vbr = brRe.find(rest)?.let { "${it.groupValues[1]} kbps" } ?: ""
-                    video = VideoStreamInfo(codec, prof, pix, res, fps, vbr)
+                    val attached = rest.contains("(attached pic)", ignoreCase = true)
+                    curVideoIdx = videos.size
                     curAudioIdx = -1
+                    videos.add(VideoStreamInfo(curVideoIdx, lang, codec, prof, pix, res, fps, vbr, "", attached))
                 } else if (kind == "Audio") {
                     val (codec, prof) = formatCodecAndProfile(parts.firstOrNull() ?: "")
                     val fullCodec = if (prof.isNotEmpty()) "$codec ($prof)" else codec
                     val sr = srRe.find(rest)?.let { "${it.groupValues[1]} Hz" } ?: ""
                     val abr = brRe.find(rest)?.let { "${it.groupValues[1]} kbps" } ?: ""
                     var ch = ""
+                    var sfmt = ""
                     for (part in parts.drop(1)) {
-                        val pl = part.lowercase(Locale.US)
-                        if (pl.contains("mono") || pl.contains("stereo") || pl.contains("5.1") ||
-                            pl.contains("7.1") || pl.contains("2.1") || pl.contains("4.0") ||
-                            pl.contains("quad") || pl.contains("channels")
+                        val cleanPart = part.substringBefore('(').trim()
+                        val pl = cleanPart.lowercase(Locale.US)
+                        if (ch.isEmpty() && (
+                                pl.contains("mono") || pl.contains("stereo") || pl.contains("5.1") ||
+                                pl.contains("7.1") || pl.contains("2.1") || pl.contains("4.0") ||
+                                pl.contains("quad") || pl.contains("channels")
+                            )
                         ) {
-                            ch = part.substringBefore('(').trim()
-                            break
+                            ch = cleanPart
+                        } else if (sfmt.isEmpty() && sampleFmtRe.matches(cleanPart)) {
+                            sfmt = cleanPart
                         }
                     }
                     curAudioIdx = audios.size
-                    audios.add(AudioStreamInfo(curAudioIdx, lang, fullCodec, sr, ch, abr, ""))
+                    curVideoIdx = -1
+                    audios.add(AudioStreamInfo(curAudioIdx, lang, fullCodec, sr, ch, sfmt, abr, ""))
                 } else {
+                    curVideoIdx = -1
                     curAudioIdx = -1
                 }
                 continue
             }
 
-            if (curAudioIdx >= 0) {
+            if (curVideoIdx >= 0 || curAudioIdx >= 0) {
                 val trimmed = line.trim()
                 if (trimmed.startsWith("Metadata:")) {
                     inStreamMeta = true
                     continue
                 }
-                if (inStreamMeta && audios[curAudioIdx].title.isEmpty()) {
+                if (inStreamMeta) {
                     titleRe.matchEntire(line)?.let { tm ->
-                        audios[curAudioIdx] = audios[curAudioIdx].copy(title = tm.groupValues[1].trim())
+                        val ttl = tm.groupValues[1].trim()
+                        if (curVideoIdx >= 0 && videos[curVideoIdx].title.isEmpty()) {
+                            videos[curVideoIdx] = videos[curVideoIdx].copy(title = ttl)
+                        } else if (curAudioIdx >= 0 && audios[curAudioIdx].title.isEmpty()) {
+                            audios[curAudioIdx] = audios[curAudioIdx].copy(title = ttl)
+                        }
                     }
                 }
             }
@@ -779,8 +824,8 @@ object ConvertManager {
         val container = if (rawContainer.isNotEmpty()) {
             formatContainer(rawContainer, majorBrand, displayPath, is3gpOutput)
         } else ""
-        val readable = seenInput && (video != null || audios.isNotEmpty() || container.isNotEmpty())
-        return MediaInfo(container, sizeBytes, finalDur, overallBitrate, displayPath, video, audios, readable)
+        val readable = seenInput && (videos.isNotEmpty() || audios.isNotEmpty() || container.isNotEmpty())
+        return MediaInfo(container, sizeBytes, finalDur, overallBitrate, displayPath, videos, audios, readable)
     }
 
     /**

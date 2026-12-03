@@ -308,7 +308,7 @@ class ConvertService : Service() {
                 ffmpeg.absolutePath, "-nostdin", "-y",
                 "-threads", t, "-filter_threads", t,
                 "-i", inputPath,
-                "-map", "0:v:0"
+                "-map", "0:v:${item.videoStream}"
             ))
             // the audio stream chosen for this video (the "?" keeps silent videos working)
             if (pr.aCodec != "none") cmd.addAll(listOf("-map", "0:a:${item.audioTrack}?"))
