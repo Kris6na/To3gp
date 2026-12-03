@@ -16,7 +16,7 @@ if [ -s "$SO_PATH" ] && [ "$(wc -c < "$SO_PATH")" -gt 1000000 ]; then
 else
   echo "libffmpeg.so not found or too small. Running build_ffmpeg.sh..."
   bash "$ROOT/scripts/build_ffmpeg.sh"
-  if [ -s "$WORK/ffmpeg-src/ffmpeg" ] || [ -s "$ROOT/app/src/main/jniLibs/arm64-v8a/libffmpeg.so" ]; then
+  if [ -s "$SO_PATH" ] && [ "$(wc -c < "$SO_PATH")" -gt 1000000 ]; then
     echo "FFmpeg compiled and saved successfully."
   else
     echo "Error: FFmpeg compilation failed or libffmpeg.so was not produced." >&2
