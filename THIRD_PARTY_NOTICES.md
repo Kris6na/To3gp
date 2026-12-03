@@ -16,3 +16,13 @@
 
 FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
 This app is not affiliated with or endorsed by the FFmpeg project.
+
+## Plus Jakarta Sans (UI font, fetched during build)
+- Source: https://github.com/tokotype/PlusJakartaSans
+- Copyright 2020 The Plus Jakarta Sans Project Authors
+- License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
+
+## JetBrains Mono (monospace font, fetched during build)
+- Source: https://github.com/JetBrains/JetBrainsMono
+- Copyright 2020 JetBrains s.r.o.
+- License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)

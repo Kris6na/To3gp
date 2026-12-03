@@ -43,6 +43,17 @@ jobs:
         if: steps.ffcache.outputs.cache-hit != 'true'
         run: bash scripts/build_ffmpeg.sh
 
+      - name: Cache bundled fonts
+        id: fontcache
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/res/font/*.ttf
+          key: fonts-${{ hashFiles('scripts/fetch_fonts.sh') }}
+
+      - name: Fetch bundled fonts
+        if: steps.fontcache.outputs.cache-hit != 'true'
+        run: bash scripts/fetch_fonts.sh
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7

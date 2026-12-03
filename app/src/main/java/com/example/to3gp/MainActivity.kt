@@ -1,7 +1,6 @@
 package com.example.to3gp
 
 import android.Manifest
-import android.app.Activity
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -26,33 +25,44 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
-import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.res.ResourcesCompat
 import com.example.to3gp.ConvertManager.Item
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.radiobutton.MaterialRadioButton
+import com.google.android.material.shape.CornerFamily
+import com.google.android.material.shape.ShapeAppearanceModel
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
 
-    private lateinit var addBtn: Button
-    private lateinit var startBtn: Button
-    private lateinit var clearBtn: Button
-    private lateinit var permBtn: Button
+    private lateinit var addBtn: MaterialButton
+    private lateinit var startBtn: MaterialButton
+    private lateinit var clearBtn: MaterialButton
+    private lateinit var permBtn: MaterialButton
 
-    private lateinit var presetRow: LinearLayout
+    private lateinit var presetRow: MaterialCardView
     private lateinit var presetValueView: TextView
     private lateinit var presetSubView: TextView
 
-    private lateinit var modeRow: LinearLayout
+    private lateinit var modeRow: MaterialCardView
     private lateinit var modeValueView: TextView
     private lateinit var modeSubView: TextView
 
@@ -66,13 +76,13 @@ class MainActivity : Activity() {
         private const val REQ_NOTIF_FIRST_START = 3
         private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
 
-        // Standardized typography scale (sp)
+        // Material 3 standardized typography scale (sp)
         private const val T_APP_TITLE = 24f
-        private const val T_DIALOG = 20f
-        private const val T_ITEM = 16f
-        private const val T_BODY = 14.5f
+        private const val T_DIALOG = 21f
+        private const val T_ITEM = 15.5f
+        private const val T_BODY = 14f
         private const val T_SUB = 13f
-        private const val T_TECH = 12.5f
+        private const val T_TECH = 11.5f
         private const val T_BADGE = 11.5f
         private const val T_PILL = 10.5f
 
@@ -80,7 +90,7 @@ class MainActivity : Activity() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val rows = HashMap<Item, Pair<ProgressBar, TextView>>()
+    private val rows = HashMap<Item, Pair<LinearProgressIndicator, TextView>>()
     private val openDialogs = mutableListOf<Dialog>()
     private var askStorageAfterNotif = false
 
@@ -92,19 +102,89 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("prefs", MODE_PRIVATE)
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val pad = dp(14)
+    // ---------- Material 3 theme color tokens (adapt to Dynamic Color on Android 12+) ----------
 
+    private fun attrColor(attrRes: Int, fallbackRes: Int): Int =
+        MaterialColors.getColor(this, attrRes, getColor(fallbackRes))
+
+    private val cPrimary: Int by lazy {
+        attrColor(androidx.appcompat.R.attr.colorPrimary, R.color.md_primary)
+    }
+    private val cOnPrimary: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnPrimary, R.color.md_onPrimary)
+    }
+    private val cPrimaryContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorPrimaryContainer, R.color.md_primaryContainer)
+    }
+    private val cOnPrimaryContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnPrimaryContainer, R.color.md_onPrimaryContainer)
+    }
+    private val cSecondaryContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSecondaryContainer, R.color.md_secondaryContainer)
+    }
+    private val cOnSecondaryContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnSecondaryContainer, R.color.md_onSecondaryContainer)
+    }
+    private val cSurface: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSurface, R.color.md_surface)
+    }
+    private val cSurfaceLow: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSurfaceContainerLow, R.color.md_surfaceContainerLow)
+    }
+    private val cSurfaceContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSurfaceContainer, R.color.md_surfaceContainer)
+    }
+    private val cSurfaceHigh: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSurfaceContainerHigh, R.color.md_surfaceContainerHigh)
+    }
+    private val cSurfaceHighest: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorSurfaceContainerHighest, R.color.md_surfaceContainerHighest)
+    }
+    private val cOnSurface: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnSurface, R.color.md_onSurface)
+    }
+    private val cOnSurfaceVariant: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.md_onSurfaceVariant)
+    }
+    private val cOutlineVariant: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOutlineVariant, R.color.md_outlineVariant)
+    }
+    private val cError: Int by lazy {
+        attrColor(androidx.appcompat.R.attr.colorError, R.color.md_error)
+    }
+    private val cOnError: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnError, R.color.md_onError)
+    }
+    private val cErrorContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorErrorContainer, R.color.md_errorContainer)
+    }
+    private val cOnErrorContainer: Int by lazy {
+        attrColor(com.google.android.material.R.attr.colorOnErrorContainer, R.color.md_onErrorContainer)
+    }
+    private val cSuccess: Int by lazy { getColor(R.color.success) }
+    private val cSuccessContainer: Int by lazy { getColor(R.color.success_container) }
+    private val cWarn: Int by lazy { getColor(R.color.warn) }
+    private val cWarnContainer: Int by lazy { getColor(R.color.warn_container) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        DynamicColors.applyToActivityIfAvailable(this)
+        super.onCreate(savedInstanceState)
+
+        window.statusBarColor = cSurface
+        window.navigationBarColor = cSurface
+
+        val pad = dp(16)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cSurface)
             setPadding(pad, dp(10), pad, dp(10))
         }
         applySystemBarPadding(root, baseLeft = pad, baseTop = dp(8), baseRight = pad, baseBottom = dp(10))
 
-        addBtn = Button(this).apply {
+        addBtn = MaterialButton(this).apply {
             text = "Add videos"
             setOnClickListener {
+                @Suppress("DEPRECATION")
                 startActivityForResult(
                     Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
@@ -114,11 +194,11 @@ class MainActivity : Activity() {
                 )
             }
         }
-        startBtn = Button(this).apply {
+        startBtn = MaterialButton(this).apply {
             text = "Start queue"
             setOnClickListener { onStartStop() }
         }
-        clearBtn = Button(this).apply {
+        clearBtn = MaterialButton(this).apply {
             text = "Clear queue"
             setOnClickListener {
                 ConvertManager.queue.forEach { it.closeFd() }
@@ -127,27 +207,34 @@ class MainActivity : Activity() {
                 refreshAll()
             }
         }
-        permBtn = Button(this).apply {
+        permBtn = MaterialButton(this).apply {
             text = "Grant all-files access"
             setOnClickListener { requestAllFilesAccess() }
         }
         summaryView = TextView(this).apply {
             textSize = T_SUB
-            setTextColor(c(R.color.text2))
+            setTextColor(cOnSurfaceVariant)
         }
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(2), 0, dp(8))
         }
         logView = TextView(this).apply {
-            textSize = T_TECH
-            typeface = Typeface.MONOSPACE
-            setTextColor(c(R.color.text2))
-            background = shape(c(R.color.surface), 12, c(R.color.outline))
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            textSize = 11.5f
+            typeface = fontMono
+            letterSpacing = -0.02f
+            setTextColor(cOnSurfaceVariant)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val logCard = MaterialCardView(this).apply {
+            radius = dp(16).toFloat()
+            setCardBackgroundColor(cSurfaceContainer)
+            strokeWidth = 0
+            cardElevation = 0f
+            addView(logView, lp())
         }
 
-        // ---- header: title and help button ----
+        // ---- Header: Title + M3 tonal circular Help icon button ----
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -156,60 +243,56 @@ class MainActivity : Activity() {
         titles.addView(TextView(this).apply {
             text = "To 3GP"
             textSize = T_APP_TITLE
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.text))
+            typeface = fontBold
+            letterSpacing = -0.01f
+            setTextColor(cOnSurface)
         })
         titles.addView(TextView(this).apply {
             text = "Videos for old phones"
             textSize = T_SUB
-            setTextColor(c(R.color.text2))
+            setTextColor(cOnSurfaceVariant)
         })
         header.addView(titles, lp(w = 0, weight = 1f))
-        val helpBtn = Button(this).apply {
-            text = "?"
+
+        val helpBtn = MaterialButton(this).apply {
+            text = ""
             contentDescription = "Help"
             setOnClickListener { showHelp() }
         }
-        styleButton(helpBtn, 1)
-        helpBtn.textSize = 18f
-        helpBtn.minWidth = dp(42)
-        helpBtn.minimumWidth = dp(42)
-        helpBtn.minHeight = dp(42)
-        helpBtn.minimumHeight = dp(42)
-        helpBtn.setPadding(0, 0, 0, 0)
-        header.addView(helpBtn, lp(w = dp(42)))
+        styleIconOnlyButton(helpBtn, R.drawable.ic_help, tonal = true)
+        header.addView(helpBtn, lp(w = dp(42), h = dp(42)))
         root.addView(header)
 
-        // ---- top bar: main actions + Quality preset & Processing mode (no extra outer box) ----
-        styleButton(addBtn, 0)
-        styleButton(startBtn, 1)
+        // ---- Top bar: Pill action buttons + M3 grouped settings rows ----
+        styleM3Button(addBtn, kind = 0, iconRes = R.drawable.ic_add_video)
+        styleM3Button(startBtn, kind = 1, iconRes = R.drawable.ic_play)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(addBtn, lp(w = 0, weight = 1f, end = 8))
         actions.addView(startBtn, lp(w = 0, weight = 1f))
         root.addView(actions, lp(top = 12))
 
-        val pRow = buildSettingRow("Quality preset") { showPresetDialog() }
+        val pRow = buildSettingRow("Quality preset", R.drawable.ic_tune, isTop = true) { showPresetSheet() }
         presetRow = pRow.first
         presetValueView = pRow.second
         presetSubView = pRow.third
 
-        val mRow = buildSettingRow("Processing mode") { showProcessingModeDialog() }
+        val mRow = buildSettingRow("Processing mode", R.drawable.ic_speed, isTop = false) { showProcessingModeSheet() }
         modeRow = mRow.first
         modeValueView = mRow.second
         modeSubView = mRow.third
 
         root.addView(presetRow, lp(top = 10))
-        root.addView(modeRow, lp(top = 6))
+        root.addView(modeRow, lp(top = 3))
 
-        styleButton(permBtn, 1)
+        styleM3Button(permBtn, kind = 1)
         root.addView(permBtn, lp(top = 8))
 
-        // ---- divider distinguishing top bar from queue area ----
-        root.addView(makeDivider(0.85f), lp(h = dp(1), top = 12, bottom = 6))
+        // ---- Divider separating top bar from queue area ----
+        root.addView(makeDivider(0.9f), lp(h = dp(1), top = 12, bottom = 6))
 
-        // ---- queue summary line with Clear queue ----
-        styleCardAction(clearBtn, 2)
-        clearBtn.setPadding(dp(8), 0, dp(2), 0)
+        // ---- Queue header: summary + Clear queue ----
+        styleCardAction(clearBtn, kind = 2)
+        clearBtn.setPadding(dp(8), 0, dp(4), 0)
         val sumRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -219,10 +302,13 @@ class MainActivity : Activity() {
         root.addView(sumRow, lp(bottom = 2))
 
         root.addView(
-            ScrollView(this).apply { addView(queueList) },
+            ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(queueList)
+            },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
-        root.addView(logView, lp(top = 6))
+        root.addView(logCard, lp(top = 8))
         setContentView(root)
         updateModeRow()
         updatePresetRow()
@@ -268,51 +354,83 @@ class MainActivity : Activity() {
         dialog.setOnDismissListener { openDialogs.remove(dialog) }
     }
 
+    /** M3 grouped setting row with leading tonal icon badge, value, chevron, and technical subtitle. */
     private fun buildSettingRow(
         label: String,
+        iconRes: Int,
+        isTop: Boolean,
         onClick: () -> Unit
-    ): Triple<LinearLayout, TextView, TextView> {
-        val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x26000000)
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = RippleDrawable(ripple, shape(c(R.color.surface), 12, c(R.color.outline)), null)
-            setPadding(dp(13), dp(9), dp(13), dp(9))
+    ): Triple<MaterialCardView, TextView, TextView> {
+        val outerR = dp(18).toFloat()
+        val innerR = dp(5).toFloat()
+        val shapeModel = ShapeAppearanceModel.builder()
+            .setTopLeftCorner(CornerFamily.ROUNDED, if (isTop) outerR else innerR)
+            .setTopRightCorner(CornerFamily.ROUNDED, if (isTop) outerR else innerR)
+            .setBottomLeftCorner(CornerFamily.ROUNDED, if (isTop) innerR else outerR)
+            .setBottomRightCorner(CornerFamily.ROUNDED, if (isTop) innerR else outerR)
+            .build()
+
+        val card = MaterialCardView(this).apply {
+            shapeAppearanceModel = shapeModel
+            setCardBackgroundColor(cSurfaceLow)
+            strokeColor = cOutlineVariant
+            strokeWidth = dp(1)
+            cardElevation = 0f
+            rippleColor = ColorStateList.valueOf((cPrimary and 0x00FFFFFF) or 0x22000000)
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
         }
+
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+        }
+
         val topLine = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+
+        // Compact leading icon
+        val iconBadge = ImageView(this).apply {
+            setImageResource(iconRes)
+            imageTintList = ColorStateList.valueOf(cOnSecondaryContainer)
+            background = shape(cSecondaryContainer, 10)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        topLine.addView(iconBadge, lp(w = dp(30), h = dp(30), end = 10))
+
         val labelView = TextView(this).apply {
             text = label
             textSize = T_BODY
-            setTextColor(c(R.color.text))
+            typeface = fontMedium
+            setTextColor(cOnSurface)
         }
         val valueView = TextView(this).apply {
-            textSize = T_ITEM
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.primary_text))
+            textSize = T_BODY
+            typeface = fontBold
+            setTextColor(cPrimary)
         }
-        val chevron = TextView(this).apply {
-            text = "›"
-            textSize = 20f
-            setTextColor(c(R.color.text2))
+        val chevron = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            imageTintList = ColorStateList.valueOf(cOnSurfaceVariant)
         }
         topLine.addView(labelView, lp(w = 0, weight = 1f))
         topLine.addView(valueView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-        topLine.addView(chevron, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+        topLine.addView(chevron, lp(w = dp(20), h = dp(20), start = 2))
 
         val subView = TextView(this).apply {
             styleTechText(this, sizeSp = T_TECH, singleLine = false)
-            setTextColor(c(R.color.text2))
+            setTextColor(cOnSurfaceVariant)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
-        row.addView(topLine, lp())
-        row.addView(subView, lp(top = 2))
-        return Triple(row, valueView, subView)
+        inner.addView(topLine, lp())
+        inner.addView(subView, lp(top = 4, start = 40, end = 4))
+        card.addView(inner, lp())
+        return Triple(card, valueView, subView)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -407,6 +525,7 @@ class MainActivity : Activity() {
     // ---------- adding videos ----------
 
     @Deprecated("Simple picker flow")
+    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_PICK_VIDEOS || resultCode != RESULT_OK || data == null) return
@@ -434,7 +553,7 @@ class MainActivity : Activity() {
         }
         refreshAll()
 
-        // Read size, duration, audio tracks and path in the background, refreshing as each completes
+        // Read size, duration and path in the background, refreshing as each completes
         Thread {
             added.forEach {
                 ConvertManager.loadInfo(this, it)
@@ -479,7 +598,7 @@ class MainActivity : Activity() {
         return name
     }
 
-    // ---------- UI ----------
+    // ---------- UI state updates ----------
 
     private fun updateModeRow() {
         val m = ProcessingModes.current(this)
@@ -519,23 +638,23 @@ class MainActivity : Activity() {
         setViewEnabled(modeRow, !r)
 
         if (r) {
-            styleButton(addBtn, 1)
+            styleM3Button(addBtn, kind = 1, iconRes = R.drawable.ic_add_video)
             addBtn.alpha = 1f
             startBtn.text = "Stop all"
-            styleButton(startBtn, 3)
+            styleM3Button(startBtn, kind = 3, iconRes = R.drawable.ic_stop)
             startBtn.alpha = 1f
         } else if (hasPending) {
-            styleButton(addBtn, 1)
+            styleM3Button(addBtn, kind = 1, iconRes = R.drawable.ic_add_video)
             addBtn.alpha = 1f
             startBtn.text = "Start queue"
-            styleButton(startBtn, 0)
+            styleM3Button(startBtn, kind = 0, iconRes = R.drawable.ic_play)
             startBtn.alpha = 1f
         } else {
-            styleButton(addBtn, 0)
+            styleM3Button(addBtn, kind = 0, iconRes = R.drawable.ic_add_video)
             addBtn.alpha = 1f
             startBtn.text = "Start queue"
-            styleButton(startBtn, 1)
-            startBtn.alpha = 0.6f
+            styleM3Button(startBtn, kind = 4, iconRes = R.drawable.ic_play)
+            startBtn.alpha = 0.72f
         }
 
         renderQueue()
@@ -566,17 +685,46 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- look and feel helpers ----------
+    // ---------- Material 3 styling helpers ----------
 
-    private val compactTechTypeface: Typeface by lazy {
-        Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    private val fontRegular: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_regular) ?: Typeface.DEFAULT
+    }
+    private val fontMedium: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_medium) ?: Typeface.DEFAULT
+    }
+    private val fontBold: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_bold) ?: Typeface.DEFAULT_BOLD
+    }
+    private val fontMono: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE
+    }
+    private val fontMonoMedium: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.jetbrains_mono_medium) ?: Typeface.MONOSPACE
     }
 
+    /** Compact tabular technical line using Plus Jakarta Sans (tnum) so multi-field specs stay on 1 line. */
     private fun styleTechText(tv: TextView, sizeSp: Float = T_TECH, singleLine: Boolean = true) {
         tv.textSize = sizeSp
-        tv.typeface = compactTechTypeface
+        tv.typeface = fontRegular
         tv.fontFeatureSettings = "tnum"
-        tv.letterSpacing = 0f
+        tv.letterSpacing = -0.01f
+        if (singleLine) {
+            tv.maxLines = 1
+            tv.ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+
+    /** Crisp fixed-width technical value using JetBrains Mono (chips, File info values, progress %). */
+    private fun styleMonoValue(
+        tv: TextView,
+        sizeSp: Float = 11.5f,
+        medium: Boolean = false,
+        singleLine: Boolean = true
+    ) {
+        tv.textSize = sizeSp
+        tv.typeface = if (medium) fontMonoMedium else fontMono
+        tv.letterSpacing = -0.02f
         if (singleLine) {
             tv.maxLines = 1
             tv.ellipsize = TextUtils.TruncateAt.END
@@ -586,7 +734,7 @@ class MainActivity : Activity() {
     /** Renders a technical spec line with subtly dimmed middle-dot separators. */
     private fun formatTechLine(raw: String): CharSequence {
         val sb = SpannableStringBuilder(raw)
-        val dimDot = (c(R.color.text2) and 0x00FFFFFF) or 0x73000000
+        val dimDot = (cOnSurfaceVariant and 0x00FFFFFF) or 0x73000000
         var i = raw.indexOf('·')
         while (i >= 0) {
             sb.setSpan(ForegroundColorSpan(dimDot), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -595,8 +743,6 @@ class MainActivity : Activity() {
         return sb
     }
 
-    private fun c(id: Int): Int = getColor(id)
-
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun shape(fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
@@ -604,6 +750,13 @@ class MainActivity : Activity() {
             setColor(fill)
             cornerRadius = dp(radiusDp).toFloat()
             if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun topRoundedShape(fill: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            val r = dp(radiusDp).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
 
     private fun lp(
@@ -623,71 +776,134 @@ class MainActivity : Activity() {
         return p
     }
 
-    /** kind: 0 = main (filled), 1 = soft, 2 = text only, 3 = stop (red). */
-    private fun styleButton(b: Button, kind: Int) {
+    /**
+     * Styles a Material 3 pill button.
+     * kind: 0 = Filled Primary, 1 = Filled Tonal, 2 = Text, 3 = Filled Error, 4 = Surface Muted.
+     */
+    private fun styleM3Button(b: MaterialButton, kind: Int, iconRes: Int = 0) {
         val fill = when (kind) {
-            0 -> c(R.color.primary)
-            1 -> c(R.color.tonal)
-            3 -> c(R.color.error)
+            0 -> cPrimary
+            1 -> cSecondaryContainer
+            3 -> cError
+            4 -> cSurfaceHigh
             else -> Color.TRANSPARENT
         }
         val fg = when (kind) {
-            0 -> c(R.color.on_primary)
-            1 -> c(R.color.on_tonal)
-            3 -> Color.WHITE
-            else -> c(R.color.primary_text)
+            0 -> cOnPrimary
+            1 -> cOnSecondaryContainer
+            3 -> cOnError
+            4 -> cOnSurfaceVariant
+            else -> cPrimary
         }
+        b.backgroundTintList = ColorStateList.valueOf(fill)
         b.setTextColor(fg)
+        b.rippleColor = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x26000000)
+        b.strokeWidth = 0
+        b.cornerRadius = dp(24)
         b.textSize = if (kind == 2) T_BODY else T_ITEM
-        b.typeface = if (kind == 0 || kind == 3) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        b.typeface = fontMedium
         b.isAllCaps = false
+        b.letterSpacing = 0.01f
+        b.insetTop = 0
+        b.insetBottom = 0
+        b.elevation = 0f
         b.stateListAnimator = null
         b.minHeight = dp(46)
         b.minimumHeight = dp(46)
-        b.setPadding(dp(16), 0, dp(16), 0)
-        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
-        b.background = RippleDrawable(ripple, shape(fill, 12), null)
+        b.minWidth = dp(48)
+        b.minimumWidth = dp(48)
+        b.setPadding(dp(18), 0, dp(18), 0)
+        if (iconRes != 0) {
+            b.setIconResource(iconRes)
+            b.iconTint = ColorStateList.valueOf(fg)
+            b.iconSize = dp(18)
+            b.iconPadding = dp(8)
+            b.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        } else {
+            b.icon = null
+        }
     }
 
-    /** Compact pill/text button for the card bottom action bar. */
-    private fun styleCardAction(b: Button, kind: Int) {
+    /** Circular Material 3 icon-only button (e.g. Help `?` or Close `✕`). */
+    private fun styleIconOnlyButton(b: MaterialButton, iconRes: Int, tonal: Boolean) {
+        val fill = if (tonal) cSecondaryContainer else Color.TRANSPARENT
+        val fg = if (tonal) cOnSecondaryContainer else cOnSurfaceVariant
+        b.text = ""
+        b.backgroundTintList = ColorStateList.valueOf(fill)
+        b.rippleColor = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x26000000)
+        b.strokeWidth = 0
+        b.cornerRadius = dp(24)
+        b.insetTop = 0
+        b.insetBottom = 0
+        b.elevation = 0f
+        b.stateListAnimator = null
+        b.minWidth = 0
+        b.minimumWidth = 0
+        b.minHeight = 0
+        b.minimumHeight = 0
+        b.setPadding(0, 0, 0, 0)
+        b.setIconResource(iconRes)
+        b.iconTint = ColorStateList.valueOf(fg)
+        b.iconSize = dp(20)
+        b.iconPadding = 0
+        b.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+    }
+
+    /** Compact Material 3 pill/text button for card action bars. */
+    private fun styleCardAction(b: MaterialButton, kind: Int, iconRes: Int = 0) {
         val fill = when (kind) {
-            1 -> c(R.color.tonal)
-            3 -> (c(R.color.error) and 0x00FFFFFF) or 0x26000000
+            1 -> cSecondaryContainer
+            3 -> cErrorContainer
             else -> Color.TRANSPARENT
         }
         val fg = when (kind) {
-            1 -> c(R.color.on_tonal)
-            3 -> c(R.color.error)
-            else -> c(R.color.primary_text)
+            1 -> cOnSecondaryContainer
+            3 -> cOnErrorContainer
+            else -> cPrimary
         }
+        b.backgroundTintList = ColorStateList.valueOf(fill)
         b.setTextColor(fg)
+        b.rippleColor = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x26000000)
+        b.strokeWidth = 0
+        b.cornerRadius = dp(18)
         b.textSize = T_SUB
-        b.typeface = Typeface.DEFAULT_BOLD
+        b.typeface = fontMedium
         b.isAllCaps = false
+        b.letterSpacing = 0.01f
+        b.insetTop = 0
+        b.insetBottom = 0
+        b.elevation = 0f
         b.stateListAnimator = null
         b.minHeight = dp(36)
         b.minimumHeight = dp(36)
         b.minWidth = 0
         b.minimumWidth = 0
-        b.setPadding(dp(13), 0, dp(13), 0)
-        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
-        b.background = RippleDrawable(ripple, shape(fill, 9), null)
+        b.setPadding(dp(12), 0, dp(14), 0)
+        if (iconRes != 0) {
+            b.setIconResource(iconRes)
+            b.iconTint = ColorStateList.valueOf(fg)
+            b.iconSize = dp(16)
+            b.iconPadding = dp(6)
+            b.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        } else {
+            b.icon = null
+            b.setPadding(dp(12), 0, dp(12), 0)
+        }
     }
 
     private fun setViewEnabled(v: View, enabled: Boolean) {
         v.isEnabled = enabled
         v.isClickable = enabled
-        v.alpha = if (enabled) 1f else 0.45f
+        v.alpha = if (enabled) 1f else 0.42f
     }
 
-    private fun makeDivider(alphaVal: Float = 0.65f): View = View(this).apply {
-        setBackgroundColor(c(R.color.outline))
+    private fun makeDivider(alphaVal: Float = 0.7f): View = View(this).apply {
+        setBackgroundColor(cOutlineVariant)
         alpha = alphaVal
     }
 
-    private fun makeRadioButton(checked: Boolean, enabled: Boolean = true): RadioButton =
-        RadioButton(this).apply {
+    private fun makeRadioButton(checked: Boolean, enabled: Boolean = true): MaterialRadioButton =
+        MaterialRadioButton(this).apply {
             isChecked = checked
             isEnabled = enabled
             isClickable = false
@@ -697,28 +913,28 @@ class MainActivity : Activity() {
                     intArrayOf(android.R.attr.state_checked),
                     intArrayOf()
                 ),
-                intArrayOf(c(R.color.primary), c(R.color.text2))
+                intArrayOf(cPrimary, cOnSurfaceVariant)
             )
-            if (!enabled) alpha = 0.4f
+            if (!enabled) alpha = 0.38f
         }
 
-    /** Creates a themed modal card dialog matching the current app style. */
-    private fun createCardDialog(title: String): Pair<Dialog, LinearLayout> {
+    /** Creates an M3 dialog (28dp rounded corners, colorSurfaceContainerHigh). */
+    private fun createM3Dialog(title: String): Pair<Dialog, LinearLayout> {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = shape(c(R.color.surface), 16, c(R.color.outline))
-            setPadding(dp(14), dp(18), dp(14), dp(14))
+            background = shape(cSurfaceHigh, 28)
+            setPadding(dp(20), dp(22), dp(20), dp(18))
         }
         container.addView(TextView(this).apply {
             text = title
             textSize = T_DIALOG
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.text))
+            typeface = fontMedium
+            setTextColor(cOnSurface)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-        }, lp(bottom = 12, start = 6, end = 6))
+        }, lp(bottom = 14, start = 4, end = 4))
         dialog.setContentView(container)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         trackDialog(dialog)
@@ -727,19 +943,59 @@ class MainActivity : Activity() {
 
     private fun showSizedDialog(dialog: Dialog) {
         dialog.show()
-        val maxW = minOf((resources.displayMetrics.widthPixels * 0.94f).toInt(), dp(440))
+        val maxW = minOf((resources.displayMetrics.widthPixels * 0.92f).toInt(), dp(440))
         dialog.window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun statusColor(status: String): Int = when (status) {
-        "converting" -> c(R.color.primary_text)
-        "done" -> c(R.color.success)
-        "failed" -> c(R.color.error)
-        "stopped", "skipped" -> c(R.color.warn)
-        else -> c(R.color.text2)
+    /** Creates an M3 modal BottomSheetDialog with 28dp top corners and centered drag handle. */
+    private fun createM3BottomSheet(title: String): Pair<BottomSheetDialog, LinearLayout> {
+        val dialog = BottomSheetDialog(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = topRoundedShape(cSurfaceLow, 28)
+            setPadding(dp(16), dp(12), dp(16), dp(18))
+        }
+        // Signature M3 32dp x 4dp drag handle
+        val handle = View(this).apply {
+            background = shape(cOnSurfaceVariant, 2)
+            alpha = 0.4f
+        }
+        container.addView(
+            handle,
+            LinearLayout.LayoutParams(dp(32), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        )
+        container.addView(TextView(this).apply {
+            text = title
+            textSize = T_DIALOG
+            typeface = fontMedium
+            setTextColor(cOnSurface)
+        }, lp(bottom = 12, start = 8, end = 8))
+
+        dialog.setContentView(container)
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            sheet?.setBackgroundColor(Color.TRANSPARENT)
+            dialog.behavior.skipCollapsed = true
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        trackDialog(dialog)
+        return dialog to container
+    }
+
+    private fun statusChipColors(status: String): Pair<Int, Int> = when (status) {
+        "converting" -> cPrimaryContainer to cOnPrimaryContainer
+        "done" -> cSuccessContainer to cSuccess
+        "failed" -> cErrorContainer to cOnErrorContainer
+        "stopped", "skipped" -> cWarnContainer to cWarn
+        else -> cSurfaceHighest to cOnSurfaceVariant
     }
 
     private fun statusText(status: String): String = status.replaceFirstChar { it.uppercase() }
+
+    // ---------- Queue rendering ----------
 
     private fun renderQueue() {
         queueList.removeAllViews()
@@ -750,21 +1006,27 @@ class MainActivity : Activity() {
                 text = "Queue is empty.\nTap \"Add videos\" to begin."
                 gravity = Gravity.CENTER
                 textSize = T_BODY
-                setTextColor(c(R.color.text2))
-                setPadding(0, dp(24), 0, dp(24))
+                setTextColor(cOnSurfaceVariant)
+                setPadding(0, dp(28), 0, dp(28))
             })
             return
         }
         val running = ConvertManager.running
 
         queue.forEachIndexed { i, item ->
-            val card = LinearLayout(this).apply {
+            val card = MaterialCardView(this).apply {
+                radius = dp(18).toFloat()
+                setCardBackgroundColor(cSurfaceLow)
+                strokeColor = cOutlineVariant
+                strokeWidth = dp(1)
+                cardElevation = 0f
+            }
+            val inner = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = shape(c(R.color.surface), 14, c(R.color.outline))
                 setPadding(dp(14), dp(12), dp(14), dp(10))
             }
 
-            // ---- Zone 1: Header (filename + status chip only) ----
+            // ---- Zone 1: Header (filename + M3 pill status chip) ----
             val titleRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -772,24 +1034,24 @@ class MainActivity : Activity() {
             titleRow.addView(TextView(this).apply {
                 text = "${i + 1}. ${item.name}"
                 textSize = T_ITEM
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(c(R.color.text))
+                typeface = fontMedium
+                setTextColor(cOnSurface)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }, lp(w = 0, weight = 1f))
 
-            val col = statusColor(item.status)
+            val (chipBg, chipFg) = statusChipColors(item.status)
             titleRow.addView(TextView(this).apply {
                 text = statusText(item.status)
                 textSize = T_BADGE
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(col)
-                background = shape((col and 0x00FFFFFF) or 0x26000000, 10)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                typeface = fontBold
+                setTextColor(chipFg)
+                background = shape(chipBg, 999)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10))
-            card.addView(titleRow)
+            inner.addView(titleRow)
 
-            // ---- Zone 2: Compact technical info strip ----
+            // ---- Zone 2: Technical metadata strip ----
             val infoParts = mutableListOf<String>()
             val tooLarge = ConvertManager.isTooLarge(item)
             val large = ConvertManager.isLarge(item)
@@ -817,109 +1079,109 @@ class MainActivity : Activity() {
                     if (tooLarge) {
                         val idx = rawInfo.lastIndexOf("Too large")
                         if (idx >= 0) {
-                            sb.setSpan(ForegroundColorSpan(c(R.color.error)), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            sb.setSpan(StyleSpan(Typeface.BOLD), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(ForegroundColorSpan(cError), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(TypefaceSpan(fontBold), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     } else if (large) {
                         val idx = rawInfo.lastIndexOf("Large")
                         if (idx >= 0) {
-                            sb.setSpan(ForegroundColorSpan(c(R.color.warn)), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            sb.setSpan(StyleSpan(Typeface.BOLD), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(ForegroundColorSpan(cWarn), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(TypefaceSpan(fontBold), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
                 }
-                card.addView(TextView(this).apply {
+                inner.addView(TextView(this).apply {
                     text = sb
                     styleTechText(this, sizeSp = T_TECH, singleLine = true)
-                    setTextColor(c(R.color.text2))
+                    setTextColor(cOnSurfaceVariant)
                 }, lp(top = 4))
             }
 
             // Custom overrides / audio track summary (only shown when customized)
             val customLine = customOverrideSummary(item)
             if (customLine != null) {
-                card.addView(TextView(this).apply {
+                inner.addView(TextView(this).apply {
                     text = formatTechLine(customLine)
                     styleTechText(this, sizeSp = T_TECH, singleLine = false)
-                    setTextColor(c(R.color.primary_text))
+                    setTextColor(cPrimary)
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                 }, lp(top = 3))
             }
 
-            // ---- Conditional strip: Progress bar (only while converting) or Error (when failed) ----
+            // ---- Conditional strip: M3 LinearProgressIndicator (only while converting) ----
             if (item.status == "converting") {
                 val progRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                val bar = LinearProgressIndicator(this).apply {
                     max = 100
                     progress = item.progress
-                    progressTintList = ColorStateList.valueOf(c(R.color.primary))
-                    progressBackgroundTintList = ColorStateList.valueOf(c(R.color.outline))
+                    trackThickness = dp(6)
+                    trackCornerRadius = dp(4)
+                    setIndicatorColor(cPrimary)
+                    trackColor = cSurfaceHighest
                 }
                 val pct = TextView(this).apply {
                     text = "${item.progress}%"
-                    styleTechText(this, sizeSp = T_TECH, singleLine = true)
-                    setTextColor(c(R.color.text2))
-                    minWidth = dp(38)
+                    styleMonoValue(this, sizeSp = 11.5f, medium = true, singleLine = true)
+                    setTextColor(cOnSurfaceVariant)
+                    minWidth = dp(40)
                     gravity = Gravity.END
                 }
                 progRow.addView(bar, lp(w = 0, weight = 1f))
-                progRow.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
-                card.addView(progRow, lp(top = 8))
+                progRow.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+                inner.addView(progRow, lp(top = 8))
                 rows[item] = Pair(bar, pct)
             }
 
             if (item.status == "failed" && item.error != null) {
-                card.addView(TextView(this).apply {
+                inner.addView(TextView(this).apply {
                     text = item.error
                     textSize = T_SUB
-                    setTextColor(c(R.color.error))
+                    setTextColor(cError)
                 }, lp(top = 5))
             } else if (item.status == "skipped" || tooLarge) {
-                card.addView(TextView(this).apply {
+                inner.addView(TextView(this).apply {
                     text = item.error ?: ConvertManager.TOO_LARGE_REASON
                     textSize = T_SUB
-                    setTextColor(c(R.color.warn))
+                    setTextColor(cWarn)
                 }, lp(top = 4))
             } else if (item.status == "stopped" && item.error != null) {
-                card.addView(TextView(this).apply {
+                inner.addView(TextView(this).apply {
                     text = item.error
                     textSize = T_SUB
-                    setTextColor(c(R.color.warn))
+                    setTextColor(cWarn)
                 }, lp(top = 4))
             }
 
             // ---- Zone 3: Unified bottom action bar ----
-            card.addView(makeDivider(0.45f), lp(h = dp(1), top = 10, bottom = 6))
+            inner.addView(makeDivider(0.55f), lp(h = dp(1), top = 10, bottom = 8))
 
             val actionBar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
 
-            // Left: Info (always) + Config (when waiting / stopped / failed and not too large)
-            val infoBtn = Button(this).apply {
+            val infoBtn = MaterialButton(this).apply {
                 text = "Info"
                 setOnClickListener { showFileInfoDialog(item) }
             }
-            styleCardAction(infoBtn, 1)
+            styleCardAction(infoBtn, kind = 1, iconRes = R.drawable.ic_info)
             actionBar.addView(infoBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
 
             if (item.status !in listOf("converting", "done", "skipped") && !tooLarge) {
-                val cfgBtn = Button(this).apply {
+                val cfgBtn = MaterialButton(this).apply {
                     text = "Config"
                     setOnClickListener { showCustomDialog(item) }
                 }
-                styleCardAction(cfgBtn, 1)
+                styleCardAction(cfgBtn, kind = 1, iconRes = R.drawable.ic_tune)
                 actionBar.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
             }
 
             actionBar.addView(View(this), lp(w = 0, h = 1, weight = 1f))
 
-            // Right: lifecycle action (Stop / Skip / Remove)
             val rightLabel = when {
                 item.status == "converting" -> "Stop"
                 running && item.status == "waiting" -> "Skip"
@@ -927,23 +1189,27 @@ class MainActivity : Activity() {
                 else -> null
             }
             if (rightLabel != null) {
-                val rightBtn = Button(this).apply {
+                val rightBtn = MaterialButton(this).apply {
                     text = rightLabel
                     setOnClickListener { onItemButton(item) }
                 }
-                val rightKind = if (item.status == "converting") 3 else 2
-                styleCardAction(rightBtn, rightKind)
+                if (item.status == "converting") {
+                    styleCardAction(rightBtn, kind = 3, iconRes = R.drawable.ic_stop)
+                } else {
+                    styleCardAction(rightBtn, kind = 2)
+                }
                 actionBar.addView(rightBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
             }
 
-            card.addView(actionBar, lp())
+            inner.addView(actionBar, lp())
+            card.addView(inner, lp())
             queueList.addView(card, lp(top = if (i == 0) 4 else 8))
         }
     }
 
-    // ---------- Quality preset & Processing mode popups ----------
+    // ---------- Quality preset & Processing mode M3 bottom sheets ----------
 
-    private fun buildPopupOptionRow(
+    private fun buildSheetOptionRow(
         title: String,
         isDefault: Boolean,
         techLine: String?,
@@ -951,13 +1217,13 @@ class MainActivity : Activity() {
         checked: Boolean,
         onClick: () -> Unit
     ): LinearLayout {
-        val selFill = if (checked) ((c(R.color.primary) and 0x00FFFFFF) or 0x1F000000) else Color.TRANSPARENT
-        val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x33000000)
+        val selFill = if (checked) cSecondaryContainer else Color.TRANSPARENT
+        val ripple = ColorStateList.valueOf((cPrimary and 0x00FFFFFF) or 0x22000000)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = RippleDrawable(ripple, shape(selFill, 10), null)
-            setPadding(dp(6), dp(11), dp(8), dp(11))
+            background = RippleDrawable(ripple, shape(selFill, 16), null)
+            setPadding(dp(8), dp(11), dp(12), dp(11))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -973,18 +1239,18 @@ class MainActivity : Activity() {
         titleRow.addView(TextView(this).apply {
             text = title
             textSize = T_ITEM
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.text))
+            typeface = fontMedium
+            setTextColor(if (checked) cOnSecondaryContainer else cOnSurface)
         }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
         if (isDefault) {
             titleRow.addView(TextView(this).apply {
                 text = "DEFAULT"
                 textSize = T_PILL
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
                 letterSpacing = 0.05f
-                setTextColor(c(R.color.primary_text))
-                background = shape(c(R.color.tonal), 6)
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+                setTextColor(cOnPrimaryContainer)
+                background = shape(cPrimaryContainer, 999)
+                setPadding(dp(7), dp(2), dp(7), dp(2))
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
         }
         col.addView(titleRow)
@@ -993,33 +1259,33 @@ class MainActivity : Activity() {
             col.addView(TextView(this).apply {
                 text = formatTechLine(techLine)
                 styleTechText(this, sizeSp = T_TECH, singleLine = true)
-                setTextColor(c(R.color.text2))
+                setTextColor(cOnSurfaceVariant)
             }, lp(top = 2))
         }
         if (descLine != null) {
             col.addView(TextView(this).apply {
                 text = descLine
                 textSize = T_BODY
-                setTextColor(c(R.color.text))
-                alpha = 0.8f
-            }, lp(top = 4))
+                setTextColor(if (checked) cOnSecondaryContainer else cOnSurface)
+                alpha = 0.82f
+            }, lp(top = 3))
         }
         row.addView(col, lp(w = 0, weight = 1f))
         return row
     }
 
-    private fun showPresetDialog() {
+    private fun showPresetSheet() {
         val cur = Presets.current(this)
-        val (dialog, container) = createCardDialog("Quality preset")
+        val (dialog, container) = createM3BottomSheet("Quality preset")
 
         val selIdx = if (cur.id == "custom") Presets.all.size else Presets.all.indexOfFirst { it.id == cur.id }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         Presets.all.forEachIndexed { idx, preset ->
             if (idx > 0 && idx != selIdx && idx - 1 != selIdx) {
-                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 8, end = 8))
             }
             list.addView(
-                buildPopupOptionRow(
+                buildSheetOptionRow(
                     title = preset.name,
                     isDefault = preset.isDefault,
                     techLine = preset.techLine(),
@@ -1035,10 +1301,10 @@ class MainActivity : Activity() {
         }
         val customIdx = Presets.all.size
         if (customIdx != selIdx && customIdx - 1 != selIdx) {
-            list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+            list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 8, end = 8))
         }
         list.addView(
-            buildPopupOptionRow(
+            buildSheetOptionRow(
                 title = "Custom settings...",
                 isDefault = false,
                 techLine = null,
@@ -1051,35 +1317,38 @@ class MainActivity : Activity() {
         )
 
         val scroll = ScrollView(this).apply { addView(list) }
-        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val cancelBtn = Button(this).apply {
+        val cancelBtn = MaterialButton(this).apply {
             text = "Cancel"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(cancelBtn, 2)
+        styleM3Button(cancelBtn, kind = 2)
         footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        container.addView(footer, lp(top = 10))
+        container.addView(footer, lp(top = 8))
 
-        showSizedDialog(dialog)
+        dialog.show()
     }
 
-    private fun showProcessingModeDialog() {
+    private fun showProcessingModeSheet() {
         val cur = ProcessingModes.current(this)
-        val (dialog, container) = createCardDialog("Processing mode")
+        val (dialog, container) = createM3BottomSheet("Processing mode")
 
         val selIdx = ProcessingModes.all.indexOfFirst { it.id == cur.id }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ProcessingModes.all.forEachIndexed { idx, mode ->
             if (idx > 0 && idx != selIdx && idx - 1 != selIdx) {
-                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 8, end = 8))
             }
             list.addView(
-                buildPopupOptionRow(
+                buildSheetOptionRow(
                     title = mode.name,
                     isDefault = mode.isDefault,
                     techLine = mode.techLine(),
@@ -1094,24 +1363,27 @@ class MainActivity : Activity() {
         }
 
         val scroll = ScrollView(this).apply { addView(list) }
-        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val cancelBtn = Button(this).apply {
+        val cancelBtn = MaterialButton(this).apply {
             text = "Cancel"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(cancelBtn, 2)
+        styleM3Button(cancelBtn, kind = 2)
         footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        container.addView(footer, lp(top = 10))
+        container.addView(footer, lp(top = 8))
 
-        showSizedDialog(dialog)
+        dialog.show()
     }
 
-    // ---------- Help full-screen dialog ----------
+    // ---------- Full-screen Material 3 Help dialog ----------
 
     private fun showHelp() {
         val dialog = Dialog(this, R.style.AppTheme)
@@ -1120,33 +1392,28 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(c(R.color.bg))
+            setBackgroundColor(cSurface)
         }
         applySystemBarPadding(root)
 
-        // Pinned top bar: "Help" + close button
+        // Pinned top bar: "Help" + close icon button
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(14), dp(12), dp(12))
+            setPadding(dp(20), dp(12), dp(12), dp(12))
         }
         topBar.addView(TextView(this).apply {
             text = "Help"
             textSize = T_DIALOG
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.text))
+            typeface = fontMedium
+            setTextColor(cOnSurface)
         }, lp(w = 0, weight = 1f))
-        val topClose = Button(this).apply {
-            text = "✕"
-            textSize = 16f
+        val topClose = MaterialButton(this).apply {
             contentDescription = "Close"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(topClose, 2)
-        topClose.minWidth = dp(44)
-        topClose.minimumWidth = dp(44)
-        topClose.setPadding(0, 0, 0, 0)
-        topBar.addView(topClose, lp(w = dp(44)))
+        styleIconOnlyButton(topClose, R.drawable.ic_close, tonal = false)
+        topBar.addView(topClose, lp(w = dp(42), h = dp(42)))
         root.addView(topBar, lp())
         root.addView(makeDivider(0.8f), lp(h = dp(1)))
 
@@ -1166,28 +1433,28 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
             }
             val bar = View(this).apply {
-                background = shape(c(R.color.primary), 2)
+                background = shape(cPrimary, 2)
             }
             secRow.addView(bar, lp(w = dp(3), h = LinearLayout.LayoutParams.MATCH_PARENT, end = 12))
 
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-            // Small-caps accent-blue header
+            // Small-caps accent header
             body.addView(TextView(this).apply {
                 text = sec.title
                 textSize = T_BADGE
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
-                setTextColor(c(R.color.primary_text))
+                setTextColor(cPrimary)
             })
 
             if (sec.intro != null) {
                 body.addView(TextView(this).apply {
                     text = sec.intro
                     textSize = T_BODY
-                    setTextColor(c(R.color.text2))
-                    setLineSpacing(dp(2).toFloat(), 1.15f)
+                    setTextColor(cOnSurfaceVariant)
+                    setLineSpacing(dp(2).toFloat(), 1.18f)
                 }, lp(top = 6))
             }
 
@@ -1195,16 +1462,16 @@ class MainActivity : Activity() {
                 val sb = SpannableStringBuilder()
                 val prefix = "${item.name}: "
                 sb.append(prefix)
-                sb.setSpan(StyleSpan(Typeface.BOLD), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(c(R.color.text)), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(TypefaceSpan(fontBold), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(cOnSurface), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val descStart = sb.length
                 sb.append(item.desc)
-                sb.setSpan(ForegroundColorSpan(c(R.color.text2)), descStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(cOnSurfaceVariant), descStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
                 body.addView(TextView(this).apply {
                     text = sb
                     textSize = T_BODY
-                    setLineSpacing(dp(2).toFloat(), 1.15f)
+                    setLineSpacing(dp(2).toFloat(), 1.18f)
                 }, lp(top = 6))
             }
 
@@ -1215,22 +1482,24 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(content) }
         root.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = 0, weight = 1f))
 
-        // Pinned bottom bar with [Close]
+        // Pinned bottom bar with pill [Close]
         root.addView(makeDivider(0.8f), lp(h = dp(1)))
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setPadding(dp(18), dp(12), dp(18), dp(14))
         }
-        val closeBtn = Button(this).apply {
+        val closeBtn = MaterialButton(this).apply {
             text = "Close"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(closeBtn, 1)
+        styleM3Button(closeBtn, kind = 1)
         bottomBar.addView(closeBtn, lp(w = LinearLayout.LayoutParams.MATCH_PARENT))
         root.addView(bottomBar, lp())
 
         dialog.setContentView(root)
+        dialog.window?.statusBarColor = cSurface
+        dialog.window?.navigationBarColor = cSurface
         dialog.show()
         dialog.window?.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1238,7 +1507,7 @@ class MainActivity : Activity() {
         )
     }
 
-    // ---------- Custom settings & per-video Config ----------
+    // ---------- File Info dialog (lazy metadata + Source | Output toggle) ----------
 
     /** Returns a compact summary only if the user customized this video's preset or audio track. */
     private fun customOverrideSummary(item: Item): String? {
@@ -1255,7 +1524,7 @@ class MainActivity : Activity() {
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
     }
 
-    /** Lazy diagnostic metadata dialog with [ Source | Output ] toggle after conversion. */
+    /** Lazy diagnostic metadata dialog with M3 [ Source | Output ] segmented toggle after conversion. */
     private fun showFileInfoDialog(item: Item) {
         val isDone = item.status == "done"
         var showingOutput = isDone // Default to converted 3GP output once done
@@ -1266,11 +1535,10 @@ class MainActivity : Activity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = shape(c(R.color.surface), 16, c(R.color.outline))
-            setPadding(dp(14), dp(16), dp(14), dp(14))
+            background = shape(cSurfaceHigh, 28)
+            setPadding(dp(20), dp(22), dp(20), dp(18))
         }
 
-        // Title + optional SOURCE badge (when not yet converted)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1278,33 +1546,32 @@ class MainActivity : Activity() {
         headerRow.addView(TextView(this).apply {
             text = "File info"
             textSize = T_DIALOG
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(c(R.color.text))
+            typeface = fontMedium
+            setTextColor(cOnSurface)
         }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
 
         if (!isDone) {
             headerRow.addView(TextView(this).apply {
                 text = "SOURCE"
                 textSize = T_PILL
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
                 letterSpacing = 0.05f
-                setTextColor(c(R.color.primary_text))
-                background = shape(c(R.color.tonal), 6)
-                setPadding(dp(6), dp(2), dp(6), dp(2))
+                setTextColor(cOnPrimaryContainer)
+                background = shape(cPrimaryContainer, 999)
+                setPadding(dp(8), dp(2), dp(8), dp(2))
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
         }
-        container.addView(headerRow, lp(start = 6, end = 6))
+        container.addView(headerRow, lp(start = 4, end = 4))
 
-        // Filename subtitle
         container.addView(TextView(this).apply {
             text = item.name
             textSize = T_SUB
-            setTextColor(c(R.color.text2))
+            setTextColor(cOnSurfaceVariant)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }, lp(top = 2, bottom = 10, start = 6, end = 6))
+        }, lp(top = 2, bottom = 12, start = 4, end = 4))
 
-        // Segmented toggle: [ Source | Output ] (shown only after conversion)
+        // M3 Segmented pill toggle: [ Source | Output ] (shown only after conversion)
         var srcTabBtn: TextView? = null
         var outTabBtn: TextView? = null
         var loadAndRender: () -> Unit = {}
@@ -1313,9 +1580,9 @@ class MainActivity : Activity() {
             val sBtn = srcTabBtn ?: return
             val oBtn = outTabBtn ?: return
             fun applyTab(tv: TextView, active: Boolean) {
-                tv.setTextColor(if (active) c(R.color.on_primary) else c(R.color.text2))
-                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                tv.background = if (active) shape(c(R.color.primary), 8) else null
+                tv.setTextColor(if (active) cOnPrimary else cOnSurfaceVariant)
+                tv.typeface = if (active) fontBold else fontRegular
+                tv.background = if (active) shape(cPrimary, 999) else null
             }
             applyTab(sBtn, !showingOutput)
             applyTab(oBtn, showingOutput)
@@ -1324,14 +1591,14 @@ class MainActivity : Activity() {
         if (isDone) {
             val toggleWrap = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
-                background = shape(c(R.color.bg), 10, c(R.color.outline))
+                background = shape(cSurfaceLow, 999, cOutlineVariant)
                 setPadding(dp(3), dp(3), dp(3), dp(3))
             }
             srcTabBtn = TextView(this).apply {
                 text = "Source"
                 textSize = T_BODY
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(7), dp(8), dp(7))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -1346,7 +1613,7 @@ class MainActivity : Activity() {
                 text = "Output"
                 textSize = T_BODY
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(7), dp(8), dp(7))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -1359,13 +1626,13 @@ class MainActivity : Activity() {
             }
             toggleWrap.addView(srcTabBtn, lp(w = 0, weight = 1f))
             toggleWrap.addView(outTabBtn, lp(w = 0, weight = 1f))
-            container.addView(toggleWrap, lp(bottom = 12, start = 4, end = 4))
+            container.addView(toggleWrap, lp(bottom = 12, start = 2, end = 2))
             styleToggleTabs()
         }
 
         val bodyBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(2), 0, dp(2), 0)
         }
         val scroll = ScrollView(this).apply { addView(bodyBox) }
         container.addView(
@@ -1378,7 +1645,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val copyBtn = Button(this).apply {
+        val copyBtn = MaterialButton(this).apply {
             text = "Copy"
             setOnClickListener {
                 val info = currentInfo ?: return@setOnClickListener
@@ -1389,19 +1656,19 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Copied metadata", Toast.LENGTH_SHORT).show()
             }
         }
-        styleButton(copyBtn, 2)
+        styleM3Button(copyBtn, kind = 2, iconRes = R.drawable.ic_copy)
         setViewEnabled(copyBtn, false)
         footer.addView(copyBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
 
         footer.addView(View(this), lp(w = 0, h = 1, weight = 1f))
 
-        val closeBtn = Button(this).apply {
+        val closeBtn = MaterialButton(this).apply {
             text = "Close"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(closeBtn, 1)
+        styleM3Button(closeBtn, kind = 1)
         footer.addView(closeBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        container.addView(footer, lp(top = 12))
+        container.addView(footer, lp(top = 14))
 
         fun addInfoSection(title: String, first: Boolean) {
             if (!first) {
@@ -1413,16 +1680,16 @@ class MainActivity : Activity() {
                 setPadding(0, dp(2), 0, dp(4))
             }
             hdr.addView(
-                View(this).apply { background = shape(c(R.color.primary), 2) },
+                View(this).apply { background = shape(cPrimary, 2) },
                 lp(w = dp(3), h = dp(12), end = 8)
             )
             hdr.addView(TextView(this).apply {
                 text = title
                 textSize = T_BADGE
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
-                setTextColor(c(R.color.primary_text))
+                setTextColor(cPrimary)
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             bodyBox.addView(hdr, lp())
         }
@@ -1437,12 +1704,12 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text = label
                 textSize = T_SUB
-                setTextColor(c(R.color.text2))
+                setTextColor(cOnSurfaceVariant)
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 12))
             row.addView(TextView(this).apply {
                 text = formatTechLine(value)
-                styleTechText(this, sizeSp = T_TECH, singleLine = singleLineVal)
-                setTextColor(c(R.color.text))
+                styleMonoValue(this, sizeSp = 11.5f, medium = false, singleLine = singleLineVal)
+                setTextColor(cOnSurface)
                 gravity = Gravity.END
                 if (!singleLineVal) {
                     maxLines = 3
@@ -1465,13 +1732,12 @@ class MainActivity : Activity() {
                         "Could not read source file metadata."
                     }
                     textSize = T_BODY
-                    setTextColor(c(R.color.text2))
+                    setTextColor(cOnSurfaceVariant)
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 })
                 return
             }
 
-            // ---- FILE ----
             addInfoSection("FILE", first = true)
             addInfoRow("Container", info.container)
             if (info.sizeBytes > 0) addInfoRow("Size", ConvertManager.fmtSize(info.sizeBytes))
@@ -1479,14 +1745,13 @@ class MainActivity : Activity() {
             addInfoRow("Overall bitrate", info.overallBitrate)
             addInfoRow("Path", info.displayPath, singleLineVal = false)
 
-            // ---- VIDEO ----
             val v = info.video
             addInfoSection("VIDEO", first = false)
             if (v == null) {
                 bodyBox.addView(TextView(this).apply {
                     text = "No video stream found"
                     textSize = T_SUB
-                    setTextColor(c(R.color.text2))
+                    setTextColor(cOnSurfaceVariant)
                     setPadding(dp(2), dp(2), dp(2), dp(2))
                 })
             } else {
@@ -1498,19 +1763,18 @@ class MainActivity : Activity() {
                 addInfoRow("Pixel format", v.pixelFormat)
             }
 
-            // ---- AUDIO ----
             addInfoSection("AUDIO", first = false)
             if (info.audioStreams.isEmpty()) {
                 bodyBox.addView(TextView(this).apply {
                     text = "No audio streams"
                     textSize = T_SUB
-                    setTextColor(c(R.color.text2))
+                    setTextColor(cOnSurfaceVariant)
                     setPadding(dp(2), dp(2), dp(2), dp(2))
                 })
             } else {
                 info.audioStreams.forEachIndexed { idx, a ->
                     if (idx > 0) {
-                        bodyBox.addView(makeDivider(0.35f), lp(h = dp(1), top = 5, bottom = 5))
+                        bodyBox.addView(makeDivider(0.4f), lp(h = dp(1), top = 5, bottom = 5))
                     }
                     val trackTitle = buildString {
                         append("Track ").append(a.index + 1)
@@ -1522,8 +1786,8 @@ class MainActivity : Activity() {
                     bodyBox.addView(TextView(this).apply {
                         text = trackTitle
                         textSize = T_BODY
-                        typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(c(R.color.text))
+                        typeface = fontBold
+                        setTextColor(cOnSurface)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
                     }, lp(top = 2))
@@ -1535,7 +1799,7 @@ class MainActivity : Activity() {
                         bodyBox.addView(TextView(this).apply {
                             text = formatTechLine(specLine)
                             styleTechText(this, sizeSp = T_TECH, singleLine = false)
-                            setTextColor(c(R.color.text2))
+                            setTextColor(cOnSurfaceVariant)
                             maxLines = 2
                         }, lp(top = 2))
                     }
@@ -1553,12 +1817,12 @@ class MainActivity : Activity() {
                 setPadding(dp(8), dp(24), dp(8), dp(24))
             }
             box.addView(ProgressBar(this).apply {
-                indeterminateTintList = ColorStateList.valueOf(c(R.color.primary))
+                indeterminateTintList = ColorStateList.valueOf(cPrimary)
             }, lp(w = dp(22), h = dp(22), end = 10))
             box.addView(TextView(this).apply {
                 text = "Reading metadata…"
                 textSize = T_BODY
-                setTextColor(c(R.color.text2))
+                setTextColor(cOnSurfaceVariant)
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             bodyBox.addView(box, lp())
         }
@@ -1593,6 +1857,8 @@ class MainActivity : Activity() {
         showSizedDialog(dialog)
     }
 
+    // ---------- Custom settings & per-video Config ----------
+
     private data class OptionChoice(
         val label: String,
         val enabled: Boolean = true,
@@ -1605,18 +1871,20 @@ class MainActivity : Activity() {
         selectedIndex: Int,
         onPick: (Int) -> Unit
     ) {
-        val (dialog, container) = createCardDialog(title)
+        val (dialog, container) = createM3Dialog(title)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         options.forEachIndexed { idx, opt ->
-            if (idx > 0 && idx != selectedIndex && idx - 1 != selectedIndex) list.addView(makeDivider(0.4f), lp(h = dp(1), top = 1, bottom = 1, start = 6, end = 6))
+            if (idx > 0 && idx != selectedIndex && idx - 1 != selectedIndex) {
+                list.addView(makeDivider(0.4f), lp(h = dp(1), top = 1, bottom = 1, start = 6, end = 6))
+            }
             val isSel = (idx == selectedIndex) && opt.enabled
-            val selFill = if (isSel) ((c(R.color.primary) and 0x00FFFFFF) or 0x1F000000) else Color.TRANSPARENT
-            val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x33000000)
+            val selFill = if (isSel) cSecondaryContainer else Color.TRANSPARENT
+            val ripple = ColorStateList.valueOf((cPrimary and 0x00FFFFFF) or 0x22000000)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = if (opt.enabled) RippleDrawable(ripple, shape(selFill, 8), null) else null
+                background = if (opt.enabled) RippleDrawable(ripple, shape(selFill, 14), null) else null
                 setPadding(dp(6), dp(9), dp(10), dp(9))
                 isEnabled = opt.enabled
                 isClickable = opt.enabled
@@ -1628,7 +1896,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            row.addView(makeRadioButton(isSel, opt.enabled), lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 10))
+            row.addView(makeRadioButton(isSel, opt.enabled), lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 8))
             val displayText = if (!opt.enabled && opt.disabledReason != null) {
                 "${opt.label} (${opt.disabledReason})"
             } else {
@@ -1637,8 +1905,8 @@ class MainActivity : Activity() {
             row.addView(TextView(this).apply {
                 text = displayText
                 textSize = T_BODY
-                typeface = if (isSel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (opt.enabled) c(R.color.text) else c(R.color.text2))
+                typeface = if (isSel) fontBold else fontRegular
+                setTextColor(if (opt.enabled) (if (isSel) cOnSecondaryContainer else cOnSurface) else cOnSurfaceVariant)
                 alpha = if (opt.enabled) 1f else 0.42f
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -1647,19 +1915,22 @@ class MainActivity : Activity() {
         }
 
         val scroll = ScrollView(this).apply { addView(list) }
-        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
 
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val cancelBtn = Button(this).apply {
+        val cancelBtn = MaterialButton(this).apply {
             text = "Cancel"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(cancelBtn, 2)
+        styleM3Button(cancelBtn, kind = 2)
         footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        container.addView(footer, lp(top = 8))
+        container.addView(footer, lp(top = 10))
 
         showSizedDialog(dialog)
     }
@@ -1685,7 +1956,7 @@ class MainActivity : Activity() {
         var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
         var probingTracks = false
 
-        val (dialog, container) = createCardDialog(
+        val (dialog, container) = createM3Dialog(
             if (item != null) "Settings: ${item.name}" else "Custom settings"
         )
 
@@ -1705,16 +1976,16 @@ class MainActivity : Activity() {
                 setPadding(dp(2), dp(2), dp(2), dp(4))
             }
             hdr.addView(
-                View(this).apply { background = shape(c(R.color.primary), 2) },
+                View(this).apply { background = shape(cPrimary, 2) },
                 lp(w = dp(3), h = dp(12), end = 8)
             )
             hdr.addView(TextView(this).apply {
                 text = title
                 textSize = T_BADGE
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
-                setTextColor(c(R.color.primary_text))
+                setTextColor(cPrimary)
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             rowsBox.addView(hdr, lp())
         }
@@ -1727,31 +1998,41 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(8), dp(2), dp(8))
+                setPadding(dp(2), dp(7), dp(2), dp(7))
             }
             row.addView(TextView(this).apply {
                 text = label
                 textSize = T_BODY
-                setTextColor(c(R.color.text))
+                setTextColor(cOnSurface)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }, lp(w = 0, weight = 1f, end = 10))
 
-            val fg = c(R.color.on_tonal)
-            val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
-            val valView = TextView(this).apply {
-                styleTechText(this, sizeSp = T_TECH, singleLine = true)
-                setTextColor(fg)
-                background = RippleDrawable(ripple, shape(c(R.color.tonal), 8), null)
-                setPadding(dp(10), dp(6), dp(10), dp(6))
-                maxWidth = (resources.displayMetrics.widthPixels * 0.52f).toInt()
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+            val ripple = ColorStateList.valueOf((cPrimary and 0x00FFFFFF) or 0x26000000)
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = RippleDrawable(ripple, shape(cSecondaryContainer, 12), null)
+                setPadding(dp(11), dp(6), dp(6), dp(6))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { onClick() }
             }
-            row.addView(valView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            val valView = TextView(this).apply {
+                styleMonoValue(this, sizeSp = 11.5f, medium = true, singleLine = true)
+                setTextColor(cOnSecondaryContainer)
+                maxWidth = (resources.displayMetrics.widthPixels * 0.44f).toInt()
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val dropIcon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_arrow_drop_down)
+                imageTintList = ColorStateList.valueOf(cOnSecondaryContainer)
+            }
+            chip.addView(valView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            chip.addView(dropIcon, lp(w = dp(18), h = dp(18), start = 2))
+
+            row.addView(chip, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             rowsBox.addView(row, lp())
             return valView
         }
@@ -1950,25 +2231,28 @@ class MainActivity : Activity() {
                     probingTracks -> "Checking…"
                     item.audioInfo.isNotEmpty() -> {
                         val idx = audioTrack.coerceIn(0, item.audioInfo.size - 1)
-                        "${item.audioInfo[idx]} ▾"
+                        item.audioInfo[idx]
                     }
                     item.audioProbed -> "No audio"
-                    else -> "Track ${audioTrack + 1} ▾"
+                    else -> "Track ${audioTrack + 1}"
                 }
             }
-            vCodecVal.text = (if (vCodec == "mpeg4") "MPEG-4" else "H.263") + " ▾"
-            sizeVal.text = "$size ▾"
-            fpsVal.text = "$fps fps ▾"
-            vbrVal.text = "$vkbps kbps ▾"
-            aCodecVal.text = (if (aCodec == "aac") "AAC-LC" else "AMR-NB") + " ▾"
-            abrVal.text = "$abr kbps ▾"
-            srVal.text = "$sampleRate Hz ▾"
-            chVal.text = (if (channels == 2) "Stereo" else "Mono") + " ▾"
+            vCodecVal.text = if (vCodec == "mpeg4") "MPEG-4" else "H.263"
+            sizeVal.text = size.replace('x', '×')
+            fpsVal.text = "$fps fps"
+            vbrVal.text = "$vkbps kbps"
+            aCodecVal.text = if (aCodec == "aac") "AAC-LC" else "AMR-NB"
+            abrVal.text = "$abr kbps"
+            srVal.text = "$sampleRate Hz"
+            chVal.text = if (channels == 2) "Stereo" else "Mono"
         }
         refreshValues()
 
         val scroll = ScrollView(this).apply { addView(rowsBox) }
-        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
 
         // Footer buttons: [Use default] (for per-video) | [Cancel] [Apply]
         val footer = LinearLayout(this).apply {
@@ -1976,7 +2260,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         if (item != null) {
-            val defBtn = Button(this).apply {
+            val defBtn = MaterialButton(this).apply {
                 text = "Use default"
                 setOnClickListener {
                     item.own = null
@@ -1985,20 +2269,21 @@ class MainActivity : Activity() {
                     dialog.dismiss()
                 }
             }
-            styleButton(defBtn, 2)
+            styleM3Button(defBtn, kind = 2)
             defBtn.setPadding(dp(8), 0, dp(8), 0)
             footer.addView(defBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         footer.addView(View(this), lp(w = 0, h = 1, weight = 1f))
 
-        val cancelBtn = Button(this).apply {
+        val cancelBtn = MaterialButton(this).apply {
             text = "Cancel"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(cancelBtn, 2)
+        styleM3Button(cancelBtn, kind = 2)
+        cancelBtn.setPadding(dp(12), 0, dp(12), 0)
         footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
 
-        val applyBtn = Button(this).apply {
+        val applyBtn = MaterialButton(this).apply {
             text = "Apply"
             setOnClickListener {
                 if (item != null) {
@@ -2024,7 +2309,7 @@ class MainActivity : Activity() {
                 dialog.dismiss()
             }
         }
-        styleButton(applyBtn, 0)
+        styleM3Button(applyBtn, kind = 0)
         footer.addView(applyBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
 
         container.addView(footer, lp(top = 14))
@@ -2046,12 +2331,12 @@ class MainActivity : Activity() {
     }
 
     private fun showStartWarningDialog(message: String) {
-        val (dialog, container) = createCardDialog("Before you start")
+        val (dialog, container) = createM3Dialog("Before you start")
         val body = TextView(this).apply {
             text = message
             textSize = T_BODY
-            setTextColor(c(R.color.text2))
-            setLineSpacing(dp(2).toFloat(), 1.15f)
+            setTextColor(cOnSurfaceVariant)
+            setLineSpacing(dp(2).toFloat(), 1.18f)
         }
         val scroll = ScrollView(this).apply { addView(body) }
         container.addView(
@@ -2063,23 +2348,23 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
         }
-        val cancelBtn = Button(this).apply {
+        val cancelBtn = MaterialButton(this).apply {
             text = "Cancel"
             setOnClickListener { dialog.dismiss() }
         }
-        styleButton(cancelBtn, 2)
+        styleM3Button(cancelBtn, kind = 2)
         footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
 
-        val startAnywayBtn = Button(this).apply {
+        val startAnywayBtn = MaterialButton(this).apply {
             text = "Start anyway"
             setOnClickListener {
                 dialog.dismiss()
                 beginService()
             }
         }
-        styleButton(startAnywayBtn, 0)
+        styleM3Button(startAnywayBtn, kind = 0)
         footer.addView(startAnywayBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        container.addView(footer, lp(top = 14))
+        container.addView(footer, lp(top = 16))
 
         showSizedDialog(dialog)
     }

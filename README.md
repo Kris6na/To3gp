@@ -24,7 +24,7 @@ Audio is AMR-NB, mono, 8000 Hz in all built-in presets, and output files are wri
 - **Maximum:** All cores, high priority.
 Thread counts are automatically capped at the device's available CPU cores.
 
-The app follows your phone's light or dark mode.
+Styled with Material 3 (including Material You dynamic colors on Android 12+), bundled **Plus Jakarta Sans** & **JetBrains Mono** typography, and automatic light/dark mode.
 
 Requires an arm64 phone with Android 10 or newer.
 
