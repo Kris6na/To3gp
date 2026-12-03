@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity() {
         summaryView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant)
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
         logView = TextView(this).apply {
             textSize = 11.5f
@@ -336,6 +336,8 @@ class MainActivity : AppCompatActivity() {
         root.addView(
             ScrollView(this).apply {
                 isVerticalScrollBarEnabled = false
+                background = shape(cSurfaceContainer, 20)
+                clipToOutline = true
                 addView(queueList)
             },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -949,8 +951,8 @@ class MainActivity : AppCompatActivity() {
 
         queue.forEachIndexed { i, item ->
             val card = MaterialCardView(this).apply {
-                radius = dp(18).toFloat()
-                setCardBackgroundColor(cSurfaceContainer)
+                radius = dp(16).toFloat()
+                setCardBackgroundColor(cSurface)
                 strokeWidth = 0
                 cardElevation = 0f
             }
@@ -1540,9 +1542,14 @@ class MainActivity : AppCompatActivity() {
 
         val bodyBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), 0, dp(2), 0)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        val scroll = ScrollView(this).apply { addView(bodyBox) }
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            background = shape(cSurfaceLow, 18)
+            clipToOutline = true
+            addView(bodyBox)
+        }
         container.addView(
             scroll,
             lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
