@@ -141,7 +141,7 @@ object Presets {
     val sizeOpts = listOf("128x96", "176x144", "320x240", "352x288")
     val h263Sizes = listOf("128x96", "176x144", "352x288")
     val fpsOpts = listOf(5, 10, 12, 15)
-    val vBrOpts = listOf(64, 128, 192, 256, 384) // kbps
+    val vBrOpts = listOf(48, 64, 128, 192, 256, 384) // kbps
     val aCodecOpts = listOf("amr" to "AMR-NB", "aac" to "AAC-LC")
     val amrBrOpts = listOf("4.75", "5.15", "5.9", "6.7", "7.4", "7.95", "10.2", "12.2") // kbps
     val aacBrOpts = listOf("32", "48", "64", "96", "128")                               // kbps

@@ -46,6 +46,10 @@ class ConvertService : Service() {
     @Volatile private var curAsked = 0
     @Volatile private var thermalStopped = false
     @Volatile private var thermalStopNote: String? = null
+    @Volatile private var stalled = false
+    @Volatile private var stallNote: String? = null
+    @Volatile private var lastProgressAt = 0L
+    @Volatile private var lastNotif: Notification? = null
 
     private val durRe = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
     private val timeRe = Regex("""time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
@@ -88,11 +92,19 @@ class ConvertService : Service() {
 
     private fun startQueue() {
         // Must be called right after startForegroundService()
+        if (ConvertManager.running) {
+            startForeground(
+                NOTIF_ID, lastNotif ?: buildNotification("Converting...", "", 0),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+            return
+        }
+        val prepNotif = buildNotification("Preparing...", "", 0)
+        lastNotif = prepNotif
         startForeground(
-            NOTIF_ID, buildNotification("Preparing...", "", 0),
+            NOTIF_ID, prepNotif,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
-        if (ConvertManager.running) return
 
         val todo = ConvertManager.queue.filter { it.status in listOf("waiting", "failed", "stopped") }
         if (todo.isEmpty()) {
@@ -308,7 +320,7 @@ class ConvertService : Service() {
                 ffmpeg.absolutePath, "-nostdin", "-y",
                 "-threads", t, "-filter_threads", t,
                 "-i", inputPath,
-                "-map", "0:v:${item.videoStream}"
+                "-map", "0:V:${item.videoStream}"
             ))
             // the audio stream chosen for this video (the "?" keeps silent videos working)
             if (pr.aCodec != "none") cmd.addAll(listOf("-map", "0:a:${item.audioTrack}?"))
@@ -354,6 +366,10 @@ class ConvertService : Service() {
             }
             liveOn = true
 
+            stalled = false
+            stallNote = null
+            lastProgressAt = SystemClock.elapsedRealtime()
+
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             ConvertManager.currentProc = p
             if (ConvertManager.cancelAll || item.cancel) p.destroy()
@@ -363,15 +379,23 @@ class ConvertService : Service() {
             var last = ""
             var duration = 0.0
             var lastPct = -1
+            var prevTimeSec = -1.0
+            var prevFrame = ""
             p.inputStream.bufferedReader().forEachLine { line ->
                 if (line.isNotBlank()) last = line.trim()
                 if (duration == 0.0) durRe.find(line)?.let { duration = secs(it) }
                 timeRe.find(line)?.let { m ->
                     val tSec = secs(m)
+                    val frameStr = frameRe.find(line)?.groupValues?.get(1)
+                    if (tSec > prevTimeSec || (frameStr != null && frameStr != prevFrame)) {
+                        if (tSec > prevTimeSec) prevTimeSec = tSec
+                        if (frameStr != null) prevFrame = frameStr
+                        lastProgressAt = SystemClock.elapsedRealtime()
+                    }
                     synchronized(this) {
                         lTimeSec = tSec
                         lDurSec = duration
-                        frameRe.find(line)?.let { lFrame = it.groupValues[1] }
+                        if (frameStr != null) lFrame = frameStr
                         fpsRe.find(line)?.let { lFps = it.groupValues[1] }
                         sizeRe.find(line)?.let { lSize = it.groupValues[1] }
                         speedRe.find(line)?.let { lSpeed = it.groupValues[1] }
@@ -391,6 +415,7 @@ class ConvertService : Service() {
             liveOn = false
             ConvertManager.currentProc = null
 
+            if (stalled) return stallNote ?: "FFmpeg stalled"
             if (ConvertManager.cancelAll || item.cancel) return "stopped"
             if (code != 0) return "ffmpeg exit $code: $last"
 
@@ -505,9 +530,8 @@ class ConvertService : Service() {
     /** Samples ffmpeg's CPU, RAM, nice value and thread count about every 1.5 s (only while the UI is visible). */
     private fun startMonitor(p: Process, threadsSet: Int) {
         Thread {
-            val pid = pidOf(p)
-            if (pid <= 0) return@Thread
-
+            var pid = pidOf(p)
+            val stallTimeoutMs = if (threadsSet <= 1) 150_000L else 90_000L
             val tck = Os.sysconf(OsConstants._SC_CLK_TCK).toDouble().coerceAtLeast(1.0)
             val cores = Runtime.getRuntime().availableProcessors()
             val am = getSystemService(ActivityManager::class.java)
@@ -520,7 +544,9 @@ class ConvertService : Service() {
                 try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
                 if (!p.isAlive || !liveOn) break
 
-                // Thermal guard runs even when the screen is off / app is backgrounded
+                val now = SystemClock.elapsedRealtime()
+
+                // Thermal guard runs even when the screen is off or PID lookup failed
                 val tempC = ConvertManager.batteryTempC(this)
                 if (ConvertManager.isOverheating(this)) {
                     hotStreak++
@@ -536,22 +562,32 @@ class ConvertService : Service() {
                     hotStreak = 0
                 }
 
-                if (ConvertManager.listener == null) continue   // app not on screen: skip UI telemetry
-                val st = readStat(pid) ?: continue
-                val now = SystemClock.elapsedRealtime()
+                // Stall/hang watchdog: fail only this item so the rest of the queue can continue
+                if (lastProgressAt > 0L && now - lastProgressAt >= stallTimeoutMs) {
+                    stalled = true
+                    stallNote = "FFmpeg stalled (no progress for ${stallTimeoutMs / 1000}s)"
+                    ConvertManager.killCurrent()
+                    break
+                }
 
-                val cpu = if (lastTicks >= 0 && now > lastAt) {
+                if (ConvertManager.listener == null) continue   // app not on screen: skip UI telemetry
+                if (pid <= 0) pid = pidOf(p)
+                val st = if (pid > 0) readStat(pid) else null
+
+                val cpu = if (st != null && lastTicks >= 0 && now > lastAt) {
                     val used = (st.ticks - lastTicks) / tck / ((now - lastAt) / 1000.0)  // in cores
                     String.format(
                         Locale.US, "%.0f%% of device (%.1f of %d cores)",
                         used / cores * 100, used, cores
                     )
-                } else "measuring..."
-                lastTicks = st.ticks
-                lastAt = now
+                } else if (st != null) "measuring..." else "-"
+                if (st != null) {
+                    lastTicks = st.ticks
+                    lastAt = now
+                }
 
                 am.getMemoryInfo(mi)
-                val ffRam = rssKb(pid.toString())
+                val ffRam = if (pid > 0) rssKb(pid.toString()) else 0L
                 val appRam = rssKb("self")
                 val disk = freeBytes(Environment.getExternalStorageDirectory())
                 val tempTxt = when {
@@ -563,12 +599,15 @@ class ConvertService : Service() {
 
                 synchronized(this) {
                     lCpu = cpu
-                    lRam = "ffmpeg ${ffRam / 1024} MB | app ${appRam / 1024} MB"
+                    lRam = if (pid > 0) "ffmpeg ${ffRam / 1024} MB | app ${appRam / 1024} MB"
+                           else "app ${appRam / 1024} MB"
                     lFree = "RAM ${ConvertManager.fmtSize(mi.availMem)} | " +
                             "disk ${ConvertManager.fmtSize(disk)}"
                     lTemp = tempTxt
-                    lMode = "${modeName()} | nice ${st.nice} (asked $curAsked)"
-                    lThreads = "$threadsSet set | ${st.threads} running"
+                    if (st != null) {
+                        lMode = "${modeName()} | nice ${st.nice} (asked $curAsked)"
+                        lThreads = "$threadsSet set | ${st.threads} running"
+                    }
                 }
                 publish(force = true)
             }
@@ -648,7 +687,9 @@ class ConvertService : Service() {
     }
 
     private fun updateNotification(index: Int, total: Int, name: String, pct: Int) {
-        nm.notify(NOTIF_ID, buildNotification("Converting $index of $total", "$name - $pct%", pct))
+        val n = buildNotification("Converting $index of $total", "$name - $pct%", pct)
+        lastNotif = n
+        nm.notify(NOTIF_ID, n)
     }
 
     private fun doneNotification(summary: String): Notification {

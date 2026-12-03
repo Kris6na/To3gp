@@ -1097,7 +1097,7 @@ class MainActivity : AppCompatActivity() {
             if (item.status !in listOf("converting", "done", "skipped") && !tooLarge) {
                 val cfgBtn = MaterialButton(this).apply {
                     text = "Config"
-                    setOnClickListener { showCustomDialog(item) }
+                    setOnClickListener { openConfigDialog(item) }
                 }
                 styleCardAction(cfgBtn, kind = 1)
                 actionBar.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
@@ -1882,6 +1882,40 @@ class MainActivity : AppCompatActivity() {
         showSizedDialog(dialog)
     }
 
+    /** Scans streams off the UI thread if needed before opening per-video Config. */
+    private fun openConfigDialog(item: Item) {
+        if (item.streamsProbed) {
+            showCustomDialog(item)
+            return
+        }
+        val (loadingDialog, container) = createM3Dialog("Video settings", item.name)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(20), dp(8), dp(20))
+        }
+        box.addView(ProgressBar(this).apply {
+            indeterminateTintList = ColorStateList.valueOf(cPrimary)
+        }, lp(w = dp(22), h = dp(22), end = 10))
+        box.addView(
+            makeText("Scanning streams…", sizeSp = T_BODY, color = cOnSurfaceVariant),
+            lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        container.addView(box, lp())
+        showSizedDialog(loadingDialog)
+
+        Thread {
+            ConvertManager.ensureStreamsScanned(this, item)
+            handler.post {
+                val stillOpen = loadingDialog.isShowing
+                try { if (stillOpen) loadingDialog.dismiss() } catch (_: Exception) { }
+                if (stillOpen && !isFinishing && !isDestroyed) {
+                    showCustomDialog(item)
+                }
+            }
+        }.start()
+    }
+
     /** Custom settings screen (item == null) or per-video settings (item != null). */
     private fun showCustomDialog(item: Item? = null) {
         val p = prefs()
@@ -1899,9 +1933,6 @@ class MainActivity : AppCompatActivity() {
         var sampleRate = Presets.nearestInt(cur.aSampleRate, Presets.sampleRateOptions(aCodec))
         var channels = if (aCodec == "aac" && cur.aChannels == 2) 2 else 1
 
-        if (item != null && !item.streamsProbed) {
-            ConvertManager.ensureStreamsScanned(this, item)
-        }
         var encodingEdited = false
         var videoStream = if (item != null) item.videoStream.coerceAtLeast(0) else 0
         var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
