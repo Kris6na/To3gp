@@ -3,6 +3,8 @@ package com.example.to3gp
 import android.Manifest
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -373,10 +375,12 @@ class MainActivity : Activity() {
         }
         refreshAll()
 
-        // Read size, duration and path in the background, then refresh
+        // Read size, duration, audio tracks and path in the background, refreshing as each completes
         Thread {
-            added.forEach { ConvertManager.loadInfo(this, it) }
-            handler.post { refreshAll() }
+            added.forEach {
+                ConvertManager.loadInfo(this, it)
+                handler.post { refreshAll() }
+            }
         }.start()
         return added.size
     }
@@ -549,6 +553,31 @@ class MainActivity : Activity() {
         b.background = RippleDrawable(ripple, shape(fill, 12), null)
     }
 
+    /** Compact pill/text button for the card bottom action bar. */
+    private fun styleCardAction(b: Button, kind: Int) {
+        val fill = when (kind) {
+            1 -> c(R.color.tonal)
+            3 -> (c(R.color.error) and 0x00FFFFFF) or 0x26000000
+            else -> Color.TRANSPARENT
+        }
+        val fg = when (kind) {
+            1 -> c(R.color.on_tonal)
+            3 -> c(R.color.error)
+            else -> c(R.color.primary_text)
+        }
+        b.setTextColor(fg)
+        b.textSize = 12f
+        b.isAllCaps = false
+        b.stateListAnimator = null
+        b.minHeight = dp(34)
+        b.minimumHeight = dp(34)
+        b.minWidth = 0
+        b.minimumWidth = 0
+        b.setPadding(dp(12), 0, dp(12), 0)
+        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+        b.background = RippleDrawable(ripple, shape(fill, 9), null)
+    }
+
     private fun setViewEnabled(v: View, enabled: Boolean) {
         v.isEnabled = enabled
         v.isClickable = enabled
@@ -635,15 +664,15 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = shape(c(R.color.surface), 14, c(R.color.outline))
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                setPadding(dp(14), dp(12), dp(14), dp(10))
             }
 
-            // name, status chip and Stop / Skip / Remove
-            val title = LinearLayout(this).apply {
+            // ---- Zone 1: Header (filename + status chip only) ----
+            val titleRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            title.addView(TextView(this).apply {
+            titleRow.addView(TextView(this).apply {
                 text = "${i + 1}. ${item.name}"
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
@@ -651,112 +680,132 @@ class MainActivity : Activity() {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }, lp(w = 0, weight = 1f))
+
             val col = statusColor(item.status)
-            title.addView(TextView(this).apply {
+            titleRow.addView(TextView(this).apply {
                 text = statusText(item.status)
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(col)
                 background = shape((col and 0x00FFFFFF) or 0x26000000, 10)
                 setPadding(dp(8), dp(3), dp(8), dp(3))
-            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
-            val label = when {
-                item.status == "converting" -> "Stop"
-                running && item.status == "waiting" -> "Skip"
-                !running -> "Remove"
-                else -> null
-            }
-            if (label != null) {
-                val actionBtn = Button(this).apply {
-                    text = label
-                    textSize = 12f
-                    setOnClickListener { onItemButton(item) }
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10))
+            card.addView(titleRow)
+
+            // ---- Zone 2: Compact technical info strip ----
+            val infoParts = mutableListOf<String>()
+            if (item.status == "done" && item.outputSizeBytes > 0) {
+                if (item.sizeBytes > 0) {
+                    infoParts.add("${ConvertManager.fmtSize(item.sizeBytes)} → ${ConvertManager.fmtSize(item.outputSizeBytes)}")
+                } else {
+                    infoParts.add(ConvertManager.fmtSize(item.outputSizeBytes))
                 }
-                styleButton(actionBtn, 1)
-                actionBtn.minHeight = dp(32)
-                actionBtn.minimumHeight = dp(32)
-                actionBtn.minWidth = 0
-                actionBtn.minimumWidth = 0
-                actionBtn.setPadding(dp(12), 0, dp(12), 0)
-                title.addView(actionBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+                if (item.durationMs > 0) infoParts.add(ConvertManager.fmtDuration(item.durationMs))
+            } else {
+                if (item.sizeBytes > 0) infoParts.add(ConvertManager.fmtSize(item.sizeBytes))
+                if (item.durationMs > 0) infoParts.add(ConvertManager.fmtDuration(item.durationMs))
+                val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
+                if (est > 0) infoParts.add("→ ~${ConvertManager.fmtSize(est)}")
+                if (ConvertManager.isLarge(item)) infoParts.add("Large")
             }
-            card.addView(title)
-
-            // size / duration / estimate line
-            val info = mutableListOf<String>()
-            if (item.sizeBytes > 0) info.add(ConvertManager.fmtSize(item.sizeBytes))
-            if (item.durationMs > 0) info.add(ConvertManager.fmtDuration(item.durationMs))
-            val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
-            if (est > 0) info.add("-> ~" + ConvertManager.fmtSize(est))
-            if (ConvertManager.isLarge(item)) info.add("(large file)")
-            if (info.isNotEmpty()) {
+            if (infoParts.isNotEmpty()) {
                 card.addView(TextView(this).apply {
-                    text = info.joinToString("  ")
-                    textSize = 12f
+                    text = formatTechLine(infoParts.joinToString(" · "))
+                    styleTechText(this, sizeSp = 11.5f, singleLine = true)
                     setTextColor(c(R.color.text2))
-                }, lp(top = 2))
+                }, lp(top = 5))
             }
 
-            // settings of this video and the Config button
-            if (item.status != "converting" && item.status != "done") {
-                val cfg = LinearLayout(this).apply {
+            // Custom overrides / audio track summary (only shown when customized)
+            val customLine = customOverrideSummary(item)
+            if (customLine != null) {
+                card.addView(TextView(this).apply {
+                    text = formatTechLine(customLine)
+                    styleTechText(this, sizeSp = 11f, singleLine = false)
+                    setTextColor(c(R.color.primary_text))
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }, lp(top = 3))
+            }
+
+            // ---- Conditional strip: Progress bar (only while converting) or Error (when failed) ----
+            if (item.status == "converting") {
+                val progRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                cfg.addView(
-                    TextView(this).apply {
-                        text = settingsSummary(item)
-                        textSize = 12f
-                        setTextColor(c(R.color.text2))
-                    },
-                    lp(w = 0, weight = 1f)
-                )
-                val cfgBtn = Button(this).apply {
-                    text = "Config"
-                    textSize = 12f
-                    setOnClickListener { showCustomDialog(item) }
+                val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100
+                    progress = item.progress
+                    progressTintList = ColorStateList.valueOf(c(R.color.primary))
+                    progressBackgroundTintList = ColorStateList.valueOf(c(R.color.outline))
                 }
-                styleButton(cfgBtn, 2)
-                cfgBtn.minHeight = dp(32)
-                cfgBtn.minimumHeight = dp(32)
-                cfgBtn.minWidth = 0
-                cfgBtn.minimumWidth = 0
-                cfgBtn.setPadding(dp(12), 0, dp(12), 0)
-                cfg.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-                card.addView(cfg, lp(top = 4))
+                val pct = TextView(this).apply {
+                    text = "${item.progress}%"
+                    styleTechText(this, sizeSp = 11.5f, singleLine = true)
+                    setTextColor(c(R.color.text2))
+                    minWidth = dp(38)
+                    gravity = Gravity.END
+                }
+                progRow.addView(bar, lp(w = 0, weight = 1f))
+                progRow.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+                card.addView(progRow, lp(top = 8))
+                rows[item] = Pair(bar, pct)
             }
-
-            // progress
-            val line = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = item.progress
-                val tint = if (item.status == "done") c(R.color.success) else c(R.color.primary)
-                progressTintList = ColorStateList.valueOf(tint)
-                progressBackgroundTintList = ColorStateList.valueOf(c(R.color.outline))
-            }
-            val pct = TextView(this).apply {
-                text = "${item.progress}%"
-                textSize = 12f
-                setTextColor(c(R.color.text2))
-                minWidth = dp(44)
-                gravity = Gravity.END
-            }
-            line.addView(bar, lp(w = 0, weight = 1f))
-            line.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-            card.addView(line, lp(top = 6))
-            rows[item] = Pair(bar, pct)
 
             if (item.status == "failed" && item.error != null) {
                 card.addView(TextView(this).apply {
                     text = item.error
                     textSize = 12f
                     setTextColor(c(R.color.error))
-                }, lp(top = 4))
+                }, lp(top = 6))
             }
+
+            // ---- Zone 3: Unified bottom action bar ----
+            card.addView(makeDivider(0.45f), lp(h = dp(1), top = 10, bottom = 6))
+
+            val actionBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            // Left: Info (always) + Config (when waiting / stopped / failed)
+            val infoBtn = Button(this).apply {
+                text = "Info"
+                setOnClickListener { showFileInfoDialog(item) }
+            }
+            styleCardAction(infoBtn, 1)
+            actionBar.addView(infoBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            if (item.status != "converting" && item.status != "done") {
+                val cfgBtn = Button(this).apply {
+                    text = "Config"
+                    setOnClickListener { showCustomDialog(item) }
+                }
+                styleCardAction(cfgBtn, 1)
+                actionBar.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+            }
+
+            actionBar.addView(View(this), lp(w = 0, h = 1, weight = 1f))
+
+            // Right: lifecycle action (Stop / Skip / Remove)
+            val rightLabel = when {
+                item.status == "converting" -> "Stop"
+                running && item.status == "waiting" -> "Skip"
+                !running -> "Remove"
+                else -> null
+            }
+            if (rightLabel != null) {
+                val rightBtn = Button(this).apply {
+                    text = rightLabel
+                    setOnClickListener { onItemButton(item) }
+                }
+                val rightKind = if (item.status == "converting") 3 else 2
+                styleCardAction(rightBtn, rightKind)
+                actionBar.addView(rightBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+            }
+
+            card.addView(actionBar, lp())
             queueList.addView(card, lp(top = 10))
         }
     }
@@ -1060,14 +1109,357 @@ class MainActivity : Activity() {
 
     // ---------- Custom settings & per-video Config ----------
 
-    private fun settingsSummary(item: Item): String {
-        val ov = item.own
-        var s = if (ov != null) "Own settings: " + ov.shortSummary() else "Default settings"
+    /** Returns a compact summary only if the user customized this video's preset or audio track. */
+    private fun customOverrideSummary(item: Item): String? {
+        val parts = mutableListOf<String>()
         if (item.audioInfo.size > 1) {
             val sel = item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
-            s += "\nAudio: " + item.audioInfo[sel]
+            parts.add("Audio: ${item.audioInfo[sel]}")
+        } else if (item.audioTrack > 0) {
+            parts.add("Audio: Track ${item.audioTrack + 1}")
         }
-        return s
+        item.own?.let { ov ->
+            parts.add("Custom: ${ov.shortSummary()}")
+        }
+        return if (parts.isEmpty()) null else parts.joinToString(" · ")
+    }
+
+    /** Lazy diagnostic metadata dialog with [ Source | Output ] toggle after conversion. */
+    private fun showFileInfoDialog(item: Item) {
+        val isDone = item.status == "done"
+        var showingOutput = isDone // Default to converted 3GP output once done
+        var currentInfo: ConvertManager.MediaInfo? = null
+        var loadToken = 0
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(c(R.color.surface), 16, c(R.color.outline))
+            setPadding(dp(14), dp(16), dp(14), dp(14))
+        }
+
+        // Title + optional SOURCE badge (when not yet converted)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(TextView(this).apply {
+            text = "File info"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+        }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        if (!isDone) {
+            headerRow.addView(TextView(this).apply {
+                text = "SOURCE"
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.05f
+                setTextColor(c(R.color.primary_text))
+                background = shape(c(R.color.tonal), 6)
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        }
+        container.addView(headerRow, lp(start = 6, end = 6))
+
+        // Filename subtitle
+        container.addView(TextView(this).apply {
+            text = item.name
+            textSize = 12.5f
+            setTextColor(c(R.color.text2))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, lp(top = 2, bottom = 10, start = 6, end = 6))
+
+        // Segmented toggle: [ Source | Output ] (shown only after conversion)
+        var srcTabBtn: TextView? = null
+        var outTabBtn: TextView? = null
+        var loadAndRender: () -> Unit = {}
+
+        fun styleToggleTabs() {
+            val sBtn = srcTabBtn ?: return
+            val oBtn = outTabBtn ?: return
+            fun applyTab(tv: TextView, active: Boolean) {
+                tv.setTextColor(if (active) c(R.color.on_primary) else c(R.color.text2))
+                tv.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                tv.background = if (active) shape(c(R.color.primary), 8) else null
+            }
+            applyTab(sBtn, !showingOutput)
+            applyTab(oBtn, showingOutput)
+        }
+
+        if (isDone) {
+            val toggleWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = shape(c(R.color.bg), 10, c(R.color.outline))
+                setPadding(dp(3), dp(3), dp(3), dp(3))
+            }
+            srcTabBtn = TextView(this).apply {
+                text = "Source"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (showingOutput) {
+                        showingOutput = false
+                        styleToggleTabs()
+                        loadAndRender()
+                    }
+                }
+            }
+            outTabBtn = TextView(this).apply {
+                text = "Output"
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (!showingOutput) {
+                        showingOutput = true
+                        styleToggleTabs()
+                        loadAndRender()
+                    }
+                }
+            }
+            toggleWrap.addView(srcTabBtn, lp(w = 0, weight = 1f))
+            toggleWrap.addView(outTabBtn, lp(w = 0, weight = 1f))
+            container.addView(toggleWrap, lp(bottom = 12, start = 4, end = 4))
+            styleToggleTabs()
+        }
+
+        val bodyBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        val scroll = ScrollView(this).apply { addView(bodyBox) }
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
+
+        // Footer: [ Copy ] ... [ Close ]
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val copyBtn = Button(this).apply {
+            text = "Copy"
+            setOnClickListener {
+                val info = currentInfo ?: return@setOnClickListener
+                val which = if (showingOutput) "Output" else "Source"
+                val report = ConvertManager.formatReport(item.name, which, info)
+                val cm = getSystemService(ClipboardManager::class.java)
+                cm.setPrimaryClip(ClipData.newPlainText("To 3GP File Info", report))
+                Toast.makeText(this@MainActivity, "Copied metadata", Toast.LENGTH_SHORT).show()
+            }
+        }
+        styleButton(copyBtn, 2)
+        setViewEnabled(copyBtn, false)
+        footer.addView(copyBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        footer.addView(View(this), lp(w = 0, h = 1, weight = 1f))
+
+        val closeBtn = Button(this).apply {
+            text = "Close"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(closeBtn, 1)
+        footer.addView(closeBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(footer, lp(top = 12))
+
+        fun addInfoSection(title: String, first: Boolean) {
+            if (!first) {
+                bodyBox.addView(makeDivider(0.5f), lp(h = dp(1), top = 10, bottom = 10))
+            }
+            val hdr = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(2), 0, dp(4))
+            }
+            hdr.addView(
+                View(this).apply { background = shape(c(R.color.primary), 2) },
+                lp(w = dp(3), h = dp(12), end = 8)
+            )
+            hdr.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                fontFeatureSettings = "smcp"
+                setTextColor(c(R.color.primary_text))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            bodyBox.addView(hdr, lp())
+        }
+
+        fun addInfoRow(label: String, value: String, singleLineVal: Boolean = true) {
+            if (value.isBlank()) return
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                setTextColor(c(R.color.text2))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 12))
+            row.addView(TextView(this).apply {
+                text = formatTechLine(value)
+                styleTechText(this, sizeSp = 12f, singleLine = singleLineVal)
+                setTextColor(c(R.color.text))
+                gravity = Gravity.END
+                if (!singleLineVal) {
+                    maxLines = 3
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                }
+            }, lp(w = 0, weight = 1f))
+            bodyBox.addView(row, lp())
+        }
+
+        fun renderInfo(info: ConvertManager.MediaInfo) {
+            bodyBox.removeAllViews()
+            currentInfo = info
+            setViewEnabled(copyBtn, info.readable)
+
+            if (!info.readable) {
+                bodyBox.addView(TextView(this).apply {
+                    text = if (showingOutput) {
+                        "Could not read the converted 3GP file. It may have been moved or deleted."
+                    } else {
+                        "Could not read source file metadata."
+                    }
+                    textSize = 13.5f
+                    setTextColor(c(R.color.text2))
+                    setPadding(dp(4), dp(12), dp(4), dp(12))
+                })
+                return
+            }
+
+            // ---- FILE ----
+            addInfoSection("FILE", first = true)
+            addInfoRow("Container", info.container)
+            if (info.sizeBytes > 0) addInfoRow("Size", ConvertManager.fmtSize(info.sizeBytes))
+            if (info.durationMs > 0) addInfoRow("Duration", ConvertManager.fmtDuration(info.durationMs))
+            addInfoRow("Overall bitrate", info.overallBitrate)
+            addInfoRow("Path", info.displayPath, singleLineVal = false)
+
+            // ---- VIDEO ----
+            val v = info.video
+            addInfoSection("VIDEO", first = false)
+            if (v == null) {
+                bodyBox.addView(TextView(this).apply {
+                    text = "No video stream found"
+                    textSize = 12.5f
+                    setTextColor(c(R.color.text2))
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                })
+            } else {
+                val codecTxt = if (v.profile.isNotEmpty()) "${v.codec} (${v.profile})" else v.codec
+                addInfoRow("Codec", codecTxt)
+                addInfoRow("Resolution", v.resolution)
+                addInfoRow("Frame rate", v.fps)
+                addInfoRow("Bitrate", v.bitrate)
+                addInfoRow("Pixel format", v.pixelFormat)
+            }
+
+            // ---- AUDIO ----
+            addInfoSection("AUDIO", first = false)
+            if (info.audioStreams.isEmpty()) {
+                bodyBox.addView(TextView(this).apply {
+                    text = "No audio streams"
+                    textSize = 12.5f
+                    setTextColor(c(R.color.text2))
+                    setPadding(dp(2), dp(2), dp(2), dp(2))
+                })
+            } else {
+                info.audioStreams.forEachIndexed { idx, a ->
+                    if (idx > 0) {
+                        bodyBox.addView(makeDivider(0.35f), lp(h = dp(1), top = 5, bottom = 5))
+                    }
+                    val trackTitle = buildString {
+                        append("Track ").append(a.index + 1)
+                        if (a.lang.isNotEmpty() && !a.lang.equals("und", ignoreCase = true)) {
+                            append(" (").append(a.lang).append(")")
+                        }
+                        if (a.title.isNotEmpty()) append(" · ").append(a.title)
+                    }
+                    bodyBox.addView(TextView(this).apply {
+                        text = trackTitle
+                        textSize = 12.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(c(R.color.text))
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, lp(top = 2))
+
+                    val specLine = listOf(a.codec, a.sampleRate, a.channels, a.bitrate)
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" · ")
+                    if (specLine.isNotEmpty()) {
+                        bodyBox.addView(TextView(this).apply {
+                            text = formatTechLine(specLine)
+                            styleTechText(this, sizeSp = 11.5f, singleLine = false)
+                            setTextColor(c(R.color.text2))
+                            maxLines = 2
+                        }, lp(top = 2))
+                    }
+                }
+            }
+        }
+
+        fun showLoading() {
+            bodyBox.removeAllViews()
+            currentInfo = null
+            setViewEnabled(copyBtn, false)
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(24), dp(8), dp(24))
+            }
+            box.addView(ProgressBar(this).apply {
+                indeterminateTintList = ColorStateList.valueOf(c(R.color.primary))
+            }, lp(w = dp(22), h = dp(22), end = 10))
+            box.addView(TextView(this).apply {
+                text = "Reading metadata…"
+                textSize = 13.5f
+                setTextColor(c(R.color.text2))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            bodyBox.addView(box, lp())
+        }
+
+        loadAndRender = {
+            val targetOutput = showingOutput
+            val cached = if (targetOutput) item.outputMeta else item.sourceMeta
+            if (cached != null) {
+                renderInfo(cached)
+            } else {
+                loadToken++
+                val myToken = loadToken
+                showLoading()
+                Thread {
+                    val info = if (targetOutput) {
+                        ConvertManager.loadOutputInfo(this, item)
+                    } else {
+                        ConvertManager.loadSourceInfo(this, item)
+                    }
+                    handler.post {
+                        if (!dialog.isShowing || myToken != loadToken) return@post
+                        renderInfo(info)
+                    }
+                }.start()
+            }
+        }
+
+        dialog.setContentView(container)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        trackDialog(dialog)
+        loadAndRender()
+        showSizedDialog(dialog)
     }
 
     private data class OptionChoice(
@@ -1117,6 +1509,8 @@ class MainActivity : Activity() {
                 typeface = if (isSel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (opt.enabled) c(R.color.text) else c(R.color.text2))
                 alpha = if (opt.enabled) 1f else 0.42f
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
             }, lp(w = 0, weight = 1f))
             list.addView(row)
         }
@@ -1155,26 +1549,54 @@ class MainActivity : Activity() {
         var abr = Presets.nearestAudioBitrate(initAbrRaw, Presets.audioBitrateOptions(aCodec))
         var sampleRate = Presets.nearestInt(cur.aSampleRate, Presets.sampleRateOptions(aCodec))
         var channels = if (aCodec == "aac" && cur.aChannels == 2) 2 else 1
-        var audioTrack = if (item != null && item.audioInfo.isNotEmpty()) {
-            item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
-        } else 0
+
+        var encodingEdited = false
+        var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
+        var probingTracks = false
 
         val (dialog, container) = createCardDialog(
             if (item != null) "Settings: ${item.name}" else "Custom settings"
         )
 
         val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        var rowCount = 0
+        var sectionRowCount = 0
+        var sectionCount = 0
+
+        fun addSectionHeader(title: String) {
+            if (sectionCount > 0) {
+                rowsBox.addView(makeDivider(0.55f), lp(h = dp(1), top = 8, bottom = 10))
+            }
+            sectionCount++
+            sectionRowCount = 0
+            val hdr = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(2), dp(2), dp(4))
+            }
+            hdr.addView(
+                View(this).apply { background = shape(c(R.color.primary), 2) },
+                lp(w = dp(3), h = dp(12), end = 8)
+            )
+            hdr.addView(TextView(this).apply {
+                text = title
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                fontFeatureSettings = "smcp"
+                setTextColor(c(R.color.primary_text))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            rowsBox.addView(hdr, lp())
+        }
 
         fun addTwoColRow(label: String, onClick: () -> Unit): TextView {
-            if (rowCount > 0) {
-                rowsBox.addView(makeDivider(0.45f), lp(h = dp(1)))
+            if (sectionRowCount > 0) {
+                rowsBox.addView(makeDivider(0.38f), lp(h = dp(1)))
             }
-            rowCount++
+            sectionRowCount++
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(dp(2), dp(8), dp(2), dp(8))
             }
             row.addView(TextView(this).apply {
                 text = label
@@ -1191,6 +1613,7 @@ class MainActivity : Activity() {
                 setTextColor(fg)
                 background = RippleDrawable(ripple, shape(c(R.color.tonal), 8), null)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
+                maxWidth = (resources.displayMetrics.widthPixels * 0.52f).toInt()
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 isClickable = true
@@ -1204,15 +1627,8 @@ class MainActivity : Activity() {
 
         var refreshValues: () -> Unit = {}
 
-        val trackVal: TextView? = if (item != null && item.audioInfo.size > 1) {
-            addTwoColRow("Audio track") {
-                val choices = item.audioInfo.map { OptionChoice(it) }
-                showOptionPicker("Audio track", choices, audioTrack) { idx ->
-                    audioTrack = idx
-                    refreshValues()
-                }
-            }
-        } else null
+        // ---- VIDEO section ----
+        addSectionHeader("VIDEO")
 
         val vCodecVal = addTwoColRow("Video codec") {
             val choices = Presets.vCodecOpts.map { OptionChoice(it.second) }
@@ -1221,6 +1637,7 @@ class MainActivity : Activity() {
                 val picked = Presets.vCodecOpts[idx].first
                 if (picked != vCodec) {
                     vCodec = picked
+                    encodingEdited = true
                     if (vCodec == "h263" && size !in Presets.h263Sizes) {
                         size = Presets.nearestSize(size, Presets.h263Sizes)
                         Toast.makeText(
@@ -1239,8 +1656,11 @@ class MainActivity : Activity() {
             }
             val sel = Presets.sizeOpts.indexOf(size).coerceAtLeast(0)
             showOptionPicker("Resolution", choices, sel) { idx ->
-                size = Presets.sizeOpts[idx]
-                refreshValues()
+                if (Presets.sizeOpts[idx] != size) {
+                    size = Presets.sizeOpts[idx]
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
 
@@ -1248,8 +1668,11 @@ class MainActivity : Activity() {
             val choices = Presets.fpsOpts.map { f -> OptionChoice("$f fps") }
             val sel = Presets.fpsOpts.indexOf(fps).coerceAtLeast(0)
             showOptionPicker("Frame rate", choices, sel) { idx ->
-                fps = Presets.fpsOpts[idx]
-                refreshValues()
+                if (Presets.fpsOpts[idx] != fps) {
+                    fps = Presets.fpsOpts[idx]
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
 
@@ -1257,10 +1680,58 @@ class MainActivity : Activity() {
             val choices = Presets.vBrOpts.map { OptionChoice("$it kbps") }
             val sel = Presets.vBrOpts.indexOf(vkbps).coerceAtLeast(0)
             showOptionPicker("Video bitrate", choices, sel) { idx ->
-                vkbps = Presets.vBrOpts[idx]
-                refreshValues()
+                if (Presets.vBrOpts[idx] != vkbps) {
+                    vkbps = Presets.vBrOpts[idx]
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
+
+        // ---- AUDIO section ----
+        addSectionHeader("AUDIO")
+
+        val trackVal: TextView? = if (item != null) {
+            fun openTrackPicker(tracks: List<String>) {
+                when {
+                    tracks.isEmpty() -> {
+                        Toast.makeText(this, "No audio tracks found in this file", Toast.LENGTH_SHORT).show()
+                    }
+                    tracks.size == 1 -> {
+                        audioTrack = 0
+                        refreshValues()
+                        Toast.makeText(this, "Only 1 audio track found", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> {
+                        audioTrack = audioTrack.coerceIn(0, tracks.size - 1)
+                        val choices = tracks.map { OptionChoice(it) }
+                        showOptionPicker("Audio track", choices, audioTrack) { idx ->
+                            audioTrack = idx
+                            refreshValues()
+                        }
+                    }
+                }
+            }
+
+            addTwoColRow("Audio track") {
+                if (probingTracks) return@addTwoColRow
+                if (item.audioProbed) {
+                    openTrackPicker(item.audioInfo)
+                } else {
+                    probingTracks = true
+                    refreshValues()
+                    Thread {
+                        val tracks = ConvertManager.loadAudioTracks(this, item)
+                        handler.post {
+                            probingTracks = false
+                            if (!dialog.isShowing) return@post
+                            refreshValues()
+                            openTrackPicker(tracks)
+                        }
+                    }.start()
+                }
+            }
+        } else null
 
         val aCodecVal = addTwoColRow("Audio codec") {
             val choices = Presets.aCodecOpts.map { OptionChoice(it.second) }
@@ -1269,6 +1740,7 @@ class MainActivity : Activity() {
                 val picked = Presets.aCodecOpts[idx].first
                 if (picked != aCodec) {
                     aCodec = picked
+                    encodingEdited = true
                     val changes = mutableListOf<String>()
                     val validAbr = Presets.audioBitrateOptions(aCodec)
                     if (abr !in validAbr) {
@@ -1302,8 +1774,11 @@ class MainActivity : Activity() {
             val choices = opts.map { OptionChoice("$it kbps") }
             val sel = opts.indexOf(abr).coerceAtLeast(0)
             showOptionPicker("Audio bitrate", choices, sel) { idx ->
-                abr = opts[idx]
-                refreshValues()
+                if (opts[idx] != abr) {
+                    abr = opts[idx]
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
 
@@ -1315,8 +1790,11 @@ class MainActivity : Activity() {
             }
             val sel = Presets.allSampleRateOpts.indexOf(sampleRate).coerceAtLeast(0)
             showOptionPicker("Sample rate", choices, sel) { idx ->
-                sampleRate = Presets.allSampleRateOpts[idx]
-                refreshValues()
+                if (Presets.allSampleRateOpts[idx] != sampleRate) {
+                    sampleRate = Presets.allSampleRateOpts[idx]
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
 
@@ -1327,13 +1805,26 @@ class MainActivity : Activity() {
             }
             val sel = Presets.channelOpts.indexOfFirst { it.first == channels }.coerceAtLeast(0)
             showOptionPicker("Channels", choices, sel) { idx ->
-                channels = Presets.channelOpts[idx].first
-                refreshValues()
+                if (Presets.channelOpts[idx].first != channels) {
+                    channels = Presets.channelOpts[idx].first
+                    encodingEdited = true
+                    refreshValues()
+                }
             }
         }
 
         refreshValues = {
-            trackVal?.text = item?.audioInfo?.getOrNull(audioTrack)?.let { "$it ▾" } ?: ""
+            if (item != null && trackVal != null) {
+                trackVal.text = when {
+                    probingTracks -> "Checking…"
+                    item.audioInfo.isNotEmpty() -> {
+                        val idx = audioTrack.coerceIn(0, item.audioInfo.size - 1)
+                        "${item.audioInfo[idx]} ▾"
+                    }
+                    item.audioProbed -> "No audio"
+                    else -> "Track ${audioTrack + 1} ▾"
+                }
+            }
             vCodecVal.text = (if (vCodec == "mpeg4") "MPEG-4" else "H.263") + " ▾"
             sizeVal.text = "$size ▾"
             fpsVal.text = "$fps fps ▾"
@@ -1358,7 +1849,7 @@ class MainActivity : Activity() {
                 text = "Use default"
                 setOnClickListener {
                     item.own = null
-                    if (item.audioInfo.size > 1) item.audioTrack = audioTrack
+                    item.audioTrack = audioTrack
                     refreshAll()
                     dialog.dismiss()
                 }
@@ -1380,8 +1871,10 @@ class MainActivity : Activity() {
             text = "Apply"
             setOnClickListener {
                 if (item != null) {
-                    item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels)
-                    if (item.audioInfo.size > 1) item.audioTrack = audioTrack
+                    if (encodingEdited || item.own != null) {
+                        item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels)
+                    }
+                    item.audioTrack = audioTrack
                 } else {
                     p.edit()
                         .putString("c_vcodec", vCodec)

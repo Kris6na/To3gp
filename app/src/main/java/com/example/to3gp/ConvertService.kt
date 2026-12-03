@@ -198,6 +198,7 @@ class ConvertService : Service() {
 
     /** Returns null on success, otherwise a short error message. */
     private fun convertOne(item: Item, index: Int, total: Int): String? {
+        item.clearOutput()
         val allFiles = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
         val pr = item.own ?: Presets.current(this)
         val directIn: String? = if (allFiles) {
@@ -358,6 +359,9 @@ class ConvertService : Service() {
             // ---- save ----
             if (directOut) {
                 if (!partOut!!.renameTo(finalDest!!)) return "Could not save the file"
+                item.outputPath = finalDest.absolutePath
+                item.outputDisplayPath = "Movies/3GP/${finalDest.name}"
+                item.outputSizeBytes = finalDest.length()
                 MediaScannerConnection.scanFile(
                     this, arrayOf(finalDest.absolutePath), arrayOf("video/3gpp"), null
                 )
@@ -371,11 +375,23 @@ class ConvertService : Service() {
                 val dest = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return "Could not create output file"
                 try {
+                    val outSize = tmpOut!!.length()
                     contentResolver.openOutputStream(dest)!!.use { o ->
-                        tmpOut!!.inputStream().use { it.copyTo(o) }
+                        tmpOut.inputStream().use { it.copyTo(o) }
                     }
                     val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                     contentResolver.update(dest, done, null, null)
+                    var actualName = "$safeName.3gp"
+                    try {
+                        contentResolver.query(
+                            dest, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null
+                        )?.use { c ->
+                            if (c.moveToFirst()) actualName = c.getString(0) ?: actualName
+                        }
+                    } catch (_: Exception) { }
+                    item.outputUri = dest
+                    item.outputDisplayPath = "Movies/3GP/$actualName"
+                    item.outputSizeBytes = outSize
                 } catch (e: Exception) {
                     try { contentResolver.delete(dest, null, null) } catch (x: Exception) { }
                     throw e
