@@ -8,7 +8,8 @@ on:
         default: true
 
 permissions:
-  contents: write   # needed to create releases
+  contents: write   # needed to create/delete releases and tags
+  actions: write    # needed to delete older workflow runs
 
 jobs:
   build:
@@ -114,3 +115,41 @@ jobs:
           gh release create "v${APP_VERSION}" "$APK" "$APK.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "To 3GP v${APP_VERSION}" --generate-notes
+
+      - name: Clean up old releases, tags, and workflow runs (keep last 3)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "=== Cleaning up old releases (keeping last 3) ==="
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq 'sort_by(.created_at) | reverse | .[3:][] | [.id, .tag_name] | @tsv' |
+          while IFS=$'\t' read -r rel_id tag_name; do
+            [ -n "$rel_id" ] || continue
+            echo "Deleting old release id=$rel_id (tag=$tag_name)..."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${rel_id}" || true
+          done
+
+          echo "=== Cleaning up old tags (keeping last 3) ==="
+          git fetch --tags --force --prune-tags
+          git for-each-ref \
+            --sort=-version:refname \
+            --sort=-creatordate \
+            --format='%(refname:short)' \
+            refs/tags |
+            tail -n +4 |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            echo "Deleting old tag $tag..."
+            git push origin ":refs/tags/${tag}" || true
+          done
+
+          echo "=== Cleaning up old workflow runs (keeping last 3) ==="
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" \
+            --jq --arg cur "$GITHUB_RUN_ID" \
+            '.workflow_runs | sort_by(.created_at) | reverse | .[3:][] | select((.id | tostring) != $cur) | .id' |
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] || continue
+            echo "Deleting old workflow run id=$run_id..."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" || true
+          done
