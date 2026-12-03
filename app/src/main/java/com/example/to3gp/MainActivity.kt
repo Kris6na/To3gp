@@ -25,7 +25,6 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
-import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -77,11 +76,10 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_NOTIF_FIRST_START = 3
         private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
 
-        // Minimal 4-step typography scale (Regular & Medium only — zero Bold)
-        private const val T_TITLE = 20f     // App title & dialog/sheet titles
-        private const val T_PRIMARY = 15f   // Primary buttons, row titles, filenames, option names
-        private const val T_BODY = 12.5f    // Unified size for descriptions, technical specs, values & card actions
-        private const val T_LABEL = 11f     // Pills, status chips & small-caps section headers
+        // Strict 3-size typography scale (Plus Jakarta Sans Regular only)
+        private const val T_TITLE = 20f     // App title & dialog/sheet headers
+        private const val T_PRIMARY = 15f   // Primary buttons, row labels/values, filenames & picker options
+        private const val T_BODY = 13f      // Everything else: descriptions, specs, chips, pills, section headers & card actions
 
         private const val IDLE_STATUS_TEXT = "Ready · Output: Movies/3GP"
     }
@@ -163,35 +161,28 @@ class MainActivity : AppCompatActivity() {
     private val cWarn: Int by lazy { getColor(R.color.warn) }
     private val cWarnContainer: Int by lazy { getColor(R.color.warn_container) }
 
-    // ---------- Bundled fonts (Regular + Medium UI, Regular Mono for live log console only) ----------
+    // ---------- Bundled fonts (single Regular UI weight + Regular Mono for live status console) ----------
 
-    private val fontRegular: Typeface by lazy {
+    private val fontUi: Typeface by lazy {
         ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_regular) ?: Typeface.DEFAULT
-    }
-    private val fontMedium: Typeface by lazy {
-        ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_medium) ?: Typeface.DEFAULT
     }
     private val fontMono: Typeface by lazy {
         ResourcesCompat.getFont(this, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE
     }
 
-    /** Factory for vertically balanced TextViews (includeFontPadding = false fixes Plus Jakarta Sans baseline). */
+    /** Factory for vertically balanced TextViews using the single UI font weight. */
     private fun makeText(
         text: CharSequence = "",
         sizeSp: Float = T_BODY,
-        medium: Boolean = false,
         color: Int = cOnSurface,
         tabular: Boolean = false
     ): TextView = TextView(this).apply {
         this.text = text
         textSize = sizeSp
-        typeface = if (medium) fontMedium else fontRegular
+        typeface = fontUi
         setTextColor(color)
         includeFontPadding = false
-        if (tabular) {
-            fontFeatureSettings = "tnum"
-            letterSpacing = -0.01f
-        }
+        if (tabular) fontFeatureSettings = "tnum"
     }
 
     /** Pixel-centered circular icon button using a FrameLayout + ImageView. */
@@ -293,9 +284,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(makeText("To 3GP", sizeSp = T_TITLE, medium = true, color = cOnSurface).apply {
-            letterSpacing = -0.01f
-        })
+        titles.addView(makeText("To 3GP", sizeSp = T_TITLE, color = cOnSurface))
         titles.addView(makeText("Videos for old phones", sizeSp = T_BODY, color = cOnSurfaceVariant), lp(top = 3))
         header.addView(titles, lp(w = 0, weight = 1f))
 
@@ -429,8 +418,8 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val labelView = makeText(label, sizeSp = T_PRIMARY, medium = true, color = cOnSurface)
-        val valueView = makeText(sizeSp = T_PRIMARY, medium = true, color = cPrimary)
+        val labelView = makeText(label, sizeSp = T_PRIMARY, color = cOnSurface)
+        val valueView = makeText(sizeSp = T_PRIMARY, color = cPrimary)
         val chevron = ImageView(this).apply {
             setImageResource(R.drawable.ic_chevron_right)
             imageTintList = ColorStateList.valueOf(cOnSurfaceVariant)
@@ -775,7 +764,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(24)
         b.textSize = if (compact) T_BODY else T_PRIMARY
-        b.typeface = fontMedium
+        b.typeface = fontUi
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -811,7 +800,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(18)
         b.textSize = T_BODY
-        b.typeface = fontMedium
+        b.typeface = fontUi
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -865,7 +854,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(20), dp(20), dp(16))
         }
         container.addView(
-            makeText(title, sizeSp = T_TITLE, medium = true, color = cOnSurface).apply {
+            makeText(title, sizeSp = T_TITLE, color = cOnSurface).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },
@@ -912,7 +901,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         container.addView(
-            makeText(title, sizeSp = T_TITLE, medium = true, color = cOnSurface),
+            makeText(title, sizeSp = T_TITLE, color = cOnSurface),
             lp(bottom = 12, start = 8, end = 8)
         )
 
@@ -973,7 +962,7 @@ class MainActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             titleRow.addView(
-                makeText("${i + 1}. ${item.name}", sizeSp = T_PRIMARY, medium = true, color = cOnSurface).apply {
+                makeText("${i + 1}. ${item.name}", sizeSp = T_PRIMARY, color = cOnSurface).apply {
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                     setLineSpacing(dp(1).toFloat(), 1.1f)
@@ -983,10 +972,10 @@ class MainActivity : AppCompatActivity() {
 
             val (chipBg, chipFg) = statusChipColors(item.status)
             titleRow.addView(
-                makeText(statusText(item.status), sizeSp = T_LABEL, medium = true, color = chipFg).apply {
+                makeText(statusText(item.status), sizeSp = T_BODY, color = chipFg).apply {
                     gravity = Gravity.CENTER
                     background = shape(chipBg, 999)
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
                 },
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 10)
             )
@@ -1021,13 +1010,11 @@ class MainActivity : AppCompatActivity() {
                         val idx = rawInfo.lastIndexOf("Too large")
                         if (idx >= 0) {
                             sb.setSpan(ForegroundColorSpan(cError), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            sb.setSpan(TypefaceSpan(fontMedium), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     } else if (large) {
                         val idx = rawInfo.lastIndexOf("Large")
                         if (idx >= 0) {
                             sb.setSpan(ForegroundColorSpan(cWarn), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            sb.setSpan(TypefaceSpan(fontMedium), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
                 }
@@ -1066,7 +1053,7 @@ class MainActivity : AppCompatActivity() {
                     setIndicatorColor(cPrimary)
                     trackColor = cSurfaceHighest
                 }
-                val pct = makeText("${item.progress}%", sizeSp = T_BODY, medium = true, color = cOnSurfaceVariant, tabular = true).apply {
+                val pct = makeText("${item.progress}%", sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
                     minWidth = dp(38)
                     gravity = Gravity.END
                 }
@@ -1174,18 +1161,17 @@ class MainActivity : AppCompatActivity() {
         )
         if (isDefault) {
             titleRow.addView(
-                makeText("DEFAULT", sizeSp = T_LABEL, medium = true, color = cOnPrimaryContainer).apply {
+                makeText("DEFAULT", sizeSp = T_BODY, color = cOnPrimaryContainer).apply {
                     gravity = Gravity.CENTER
-                    letterSpacing = 0.04f
                     background = shape(cPrimaryContainer, 999)
-                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
                 },
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8)
             )
         }
         col.addView(titleRow)
 
-        // Technical line and normal description share the exact same font style & size (T_BODY, fontRegular)
+        // Technical line and normal description share the exact same font style & size (T_BODY, fontUi)
         if (techLine != null) {
             col.addView(
                 makeText(formatTechLine(techLine), sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
@@ -1338,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(12), dp(12), dp(12))
         }
         topBar.addView(
-            makeText("Help", sizeSp = T_TITLE, medium = true, color = cOnSurface),
+            makeText("Help", sizeSp = T_TITLE, color = cOnSurface),
             lp(w = 0, weight = 1f)
         )
         val topClose = makeCircleIconButton(R.drawable.ic_close, "Close", tonal = false) { dialog.dismiss() }
@@ -1368,9 +1354,7 @@ class MainActivity : AppCompatActivity() {
 
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-            body.addView(makeText(sec.title, sizeSp = T_LABEL, medium = true, color = cPrimary).apply {
-                letterSpacing = 0.08f
-                fontFeatureSettings = "smcp"
+            body.addView(makeText(sec.title, sizeSp = T_BODY, color = cPrimary).apply {
             })
 
             if (sec.intro != null) {
@@ -1386,7 +1370,6 @@ class MainActivity : AppCompatActivity() {
                 val sb = SpannableStringBuilder()
                 val prefix = "${item.name}: "
                 sb.append(prefix)
-                sb.setSpan(TypefaceSpan(fontMedium), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(ForegroundColorSpan(cOnSurface), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val descStart = sb.length
                 sb.append(item.desc)
@@ -1469,17 +1452,16 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         headerRow.addView(
-            makeText("File info", sizeSp = T_TITLE, medium = true, color = cOnSurface),
+            makeText("File info", sizeSp = T_TITLE, color = cOnSurface),
             lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
         )
 
         if (!isDone) {
             headerRow.addView(
-                makeText("SOURCE", sizeSp = T_LABEL, medium = true, color = cOnPrimaryContainer).apply {
+                makeText("SOURCE", sizeSp = T_BODY, color = cOnPrimaryContainer).apply {
                     gravity = Gravity.CENTER
-                    letterSpacing = 0.04f
                     background = shape(cPrimaryContainer, 999)
-                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    setPadding(dp(8), dp(2), dp(8), dp(2))
                 },
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8)
             )
@@ -1504,7 +1486,6 @@ class MainActivity : AppCompatActivity() {
             val oBtn = outTabBtn ?: return
             fun applyTab(tv: TextView, active: Boolean) {
                 tv.setTextColor(if (active) cOnPrimary else cOnSurfaceVariant)
-                tv.typeface = if (active) fontMedium else fontRegular
                 tv.background = if (active) shape(cPrimary, 999) else null
             }
             applyTab(sBtn, !showingOutput)
@@ -1603,9 +1584,7 @@ class MainActivity : AppCompatActivity() {
                 lp(w = dp(3), h = dp(11), end = 8)
             )
             hdr.addView(
-                makeText(title, sizeSp = T_LABEL, medium = true, color = cPrimary).apply {
-                    letterSpacing = 0.08f
-                    fontFeatureSettings = "smcp"
+                makeText(title, sizeSp = T_BODY, color = cPrimary).apply {
                 },
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
             )
@@ -1703,7 +1682,7 @@ class MainActivity : AppCompatActivity() {
                         if (a.title.isNotEmpty()) append(" · ").append(a.title)
                     }
                     bodyBox.addView(
-                        makeText(trackTitle, sizeSp = T_BODY, medium = true, color = cOnSurface).apply {
+                        makeText(trackTitle, sizeSp = T_BODY, color = cOnSurface).apply {
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                         },
@@ -1903,9 +1882,7 @@ class MainActivity : AppCompatActivity() {
                 lp(w = dp(3), h = dp(11), end = 8)
             )
             hdr.addView(
-                makeText(title, sizeSp = T_LABEL, medium = true, color = cPrimary).apply {
-                    letterSpacing = 0.08f
-                    fontFeatureSettings = "smcp"
+                makeText(title, sizeSp = T_BODY, color = cPrimary).apply {
                 },
                 lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
             )
@@ -1940,7 +1917,7 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 setOnClickListener { onClick() }
             }
-            val valView = makeText(sizeSp = T_BODY, medium = true, color = cOnSecondaryContainer, tabular = true).apply {
+            val valView = makeText(sizeSp = T_BODY, color = cOnSecondaryContainer, tabular = true).apply {
                 maxWidth = (resources.displayMetrics.widthPixels * 0.44f).toInt()
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
