@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1E3A8A</color>
+
+    <!-- Light theme -->
+    <color name="bg">#F6F7FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="outline">#E1E4EC</color>
+    <color name="text">#1B1F2A</color>
+    <color name="text2">#5F6675</color>
+    <color name="primary">#2F5BEA</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="tonal">#E3E9FD</color>
+    <color name="on_tonal">#1E3A8A</color>
+    <color name="primary_text">#2F5BEA</color>
+    <color name="success">#1E8E4E</color>
+    <color name="error">#C62828</color>
+    <color name="warn">#B26A00</color>
 </resources>

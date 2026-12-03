@@ -32,11 +32,11 @@ object Presets {
     }
 
     val all = listOf(
-        Preset("tiny", "128x96, very old phones (H.263)", 128, 96, 10, "h263", "48k", 48_000, "7.95k", 7_950),
-        Preset("std", "176x144, standard (H.263)", 176, 144, 15, "h263", "128k", 128_000, "12.2k", 12_200),
-        Preset("qcif64", "176x144, strict 64k for stubborn old phones (H.263)", 176, 144, 15, "h263", "48k", 48_000, "7.95k", 7_950),
-        Preset("cif", "352x288, larger (H.263)", 352, 288, 15, "h263", "256k", 256_000, "12.2k", 12_200),
-        Preset("qvga", "320x240, newer phones (MPEG-4)", 320, 240, 15, "mpeg4", "256k", 256_000, "12.2k", 12_200)
+        Preset("tiny", "Tiny: 128x96, very old phones", 128, 96, 10, "h263", "48k", 48_000, "7.95k", 7_950),
+        Preset("std", "Standard: 176x144, most old phones", 176, 144, 15, "h263", "128k", 128_000, "12.2k", 12_200),
+        Preset("qcif64", "Strict: 176x144, low bitrate, if Standard won't play", 176, 144, 15, "h263", "48k", 48_000, "7.95k", 7_950),
+        Preset("cif", "Large: 352x288, bigger screens", 352, 288, 15, "h263", "256k", 256_000, "12.2k", 12_200),
+        Preset("qvga", "Newer: 320x240, newer feature phones", 320, 240, 15, "mpeg4", "256k", 256_000, "12.2k", 12_200)
     )
 
     // ---- Custom mode options (only things the bundled ffmpeg can really do) ----

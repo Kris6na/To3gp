@@ -8,16 +8,20 @@ Output goes to `Movies/3GP`.
 
 | Preset | Size | FPS | Video codec |
 |---|---|---|---|
-| Very old phones | 128x96 | 10 | H.263 |
+| Tiny (very old phones) | 128x96 | 10 | H.263 |
 | Standard (default) | 176x144 | 15 | H.263 |
-| Strict 64k (for stubborn old phones) | 176x144 | 15 | H.263, total under 64 kbps |
-| Larger | 352x288 | 15 | H.263 |
-| Newer phones | 320x240 | 15 | MPEG-4 |
+| Strict (if Standard won't play) | 176x144 | 15 | H.263, total under 64 kbps |
+| Large | 352x288 | 15 | H.263 |
+| Newer (newer feature phones) | 320x240 | 15 | MPEG-4 |
 
 Audio is AMR-NB, mono, 8 kHz in the built-in presets. The **CPU** button switches between Auto (gentle while
 you use the phone), Gentle and Full speed.
 
+The app follows your phone's light or dark mode.
+
 Requires an arm64 phone with Android 10 or newer.
+
+The **?** button at the top opens a help guide that explains the presets, the codec terms and what to try when a video won't play.
 
 **Custom mode:** tap "Quality" and choose "Custom settings..." to pick the video codec
 (H.263 or MPEG-4), size, frame rate, video bitrate, and the audio codec (AMR-NB, AAC or no audio)

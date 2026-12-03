@@ -14,6 +14,10 @@ import android.os.Looper
 import android.os.StatFs
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.AdapterView
@@ -56,7 +60,7 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
+            setPadding(pad, dp(28), pad, pad)
         }
 
         addBtn = Button(this).apply {
@@ -122,30 +126,90 @@ class MainActivity : Activity() {
             text = "Grant all-files access"
             setOnClickListener { requestAllFilesAccess() }
         }
-        summaryView = TextView(this).apply { textSize = 12f; setPadding(0, pad / 2, 0, 0) }
+        summaryView = TextView(this).apply { textSize = 12f; setTextColor(c(R.color.text2)) }
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, pad, 0, pad)
+            setPadding(0, dp(12), 0, dp(12))
         }
         logView = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
-            setBackgroundColor(0x11000000)
-            setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+            setTextColor(c(R.color.text2))
+            background = shape(c(R.color.surface), 12, c(R.color.outline))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
 
-        root.addView(addBtn)
-        root.addView(startBtn)
-        root.addView(clearBtn)
-        root.addView(presetBtn)
-        root.addView(cpuBtn)
-        root.addView(permBtn)
-        root.addView(summaryView)
+        // ---- header: title and help button ----
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = "To 3GP"
+            textSize = 24f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+        })
+        titles.addView(TextView(this).apply {
+            text = "Videos for old phones"
+            textSize = 12f
+            setTextColor(c(R.color.text2))
+        })
+        header.addView(titles, lp(w = 0, weight = 1f))
+        val helpBtn = Button(this).apply {
+            text = "?"
+            textSize = 16f
+            contentDescription = "Help"
+            setOnClickListener { showHelp() }
+        }
+        styleButton(helpBtn, 1)
+        helpBtn.minWidth = dp(44)
+        helpBtn.minimumWidth = dp(44)
+        helpBtn.setPadding(0, 0, 0, 0)
+        header.addView(helpBtn, lp(w = dp(44)))
+        root.addView(header)
+
+        // ---- main actions ----
+        styleButton(addBtn, 1)
+        styleButton(startBtn, 0)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(addBtn, lp(w = 0, weight = 1f, end = 8))
+        actions.addView(startBtn, lp(w = 0, weight = 1f))
+        root.addView(actions, lp(top = 16))
+
+        // ---- settings card ----
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(c(R.color.surface), 14, c(R.color.outline))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        styleButton(presetBtn, 1)
+        styleButton(cpuBtn, 1)
+        presetBtn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        cpuBtn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        settings.addView(presetBtn, lp())
+        settings.addView(cpuBtn, lp(top = 8))
+        root.addView(settings, lp(top = 12))
+
+        styleButton(permBtn, 1)
+        root.addView(permBtn, lp(top = 12))
+
+        // ---- summary line with Clear queue ----
+        styleButton(clearBtn, 2)
+        val sumRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        sumRow.addView(summaryView, lp(w = 0, weight = 1f))
+        sumRow.addView(clearBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(sumRow, lp(top = 12))
+
         root.addView(
             ScrollView(this).apply { addView(queueList) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
-        root.addView(logView)
+        root.addView(logView, lp(top = 8))
         setContentView(root)
         updateCpuLabel()
         updatePresetLabel()
@@ -298,10 +362,11 @@ class MainActivity : Activity() {
 
     private fun refreshAll() {
         val r = ConvertManager.running
-        clearBtn.isEnabled = !r
-        presetBtn.isEnabled = !r
-        cpuBtn.isEnabled = !r
+        setBtnEnabled(clearBtn, !r)
+        setBtnEnabled(presetBtn, !r)
+        setBtnEnabled(cpuBtn, !r)
         startBtn.text = if (r) "Stop all" else "Start queue"
+        styleButton(startBtn, if (r) 3 else 0)
         renderQueue()
         updateSummary()
     }
@@ -324,31 +389,118 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------- look and feel helpers ----------
+
+    private fun c(id: Int): Int = getColor(id)
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun shape(fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun lp(
+        w: Int = LinearLayout.LayoutParams.MATCH_PARENT,
+        h: Int = LinearLayout.LayoutParams.WRAP_CONTENT,
+        weight: Float = 0f,
+        top: Int = 0,
+        start: Int = 0,
+        end: Int = 0
+    ): LinearLayout.LayoutParams {
+        val p = LinearLayout.LayoutParams(w, h, weight)
+        p.topMargin = dp(top)
+        p.marginStart = dp(start)
+        p.marginEnd = dp(end)
+        return p
+    }
+
+    /** kind: 0 = main (filled), 1 = soft, 2 = text only, 3 = stop (red). */
+    private fun styleButton(b: Button, kind: Int) {
+        val fill = when (kind) {
+            0 -> c(R.color.primary)
+            1 -> c(R.color.tonal)
+            3 -> c(R.color.error)
+            else -> Color.TRANSPARENT
+        }
+        val fg = when (kind) {
+            0 -> c(R.color.on_primary)
+            1 -> c(R.color.on_tonal)
+            3 -> Color.WHITE
+            else -> c(R.color.primary_text)
+        }
+        b.setTextColor(fg)
+        b.isAllCaps = false
+        b.stateListAnimator = null
+        b.minHeight = dp(44)
+        b.minimumHeight = dp(44)
+        b.setPadding(dp(16), 0, dp(16), 0)
+        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+        b.background = RippleDrawable(ripple, shape(fill, 12), null)
+    }
+
+    private fun setBtnEnabled(b: Button, enabled: Boolean) {
+        b.isEnabled = enabled
+        b.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun statusColor(status: String): Int = when (status) {
+        "converting" -> c(R.color.primary_text)
+        "done" -> c(R.color.success)
+        "failed" -> c(R.color.error)
+        "stopped" -> c(R.color.warn)
+        else -> c(R.color.text2)
+    }
+
+    private fun statusText(status: String): String = status.replaceFirstChar { it.uppercase() }
+
     private fun renderQueue() {
         queueList.removeAllViews()
         rows.clear()
         val queue = ConvertManager.queue
         if (queue.isEmpty()) {
-            queueList.addView(TextView(this).apply { text = "Queue is empty. Tap \"Add videos\"." })
+            queueList.addView(TextView(this).apply {
+                text = "Queue is empty.\nTap \"Add videos\" to begin."
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTextColor(c(R.color.text2))
+                setPadding(0, dp(32), 0, dp(32))
+            })
             return
         }
         val running = ConvertManager.running
-        val dp = resources.displayMetrics.density
 
         queue.forEachIndexed { i, item ->
-            val row = LinearLayout(this).apply {
+            val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 0, 0, (14 * dp).toInt())
+                background = shape(c(R.color.surface), 14, c(R.color.outline))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
             }
 
+            // name, status chip and Stop / Skip / Remove
             val title = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            title.addView(
-                TextView(this).apply { text = "${i + 1}. ${item.name}  [${item.status}]" },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
+            title.addView(TextView(this).apply {
+                text = "${i + 1}. ${item.name}"
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(c(R.color.text))
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, lp(w = 0, weight = 1f))
+            val col = statusColor(item.status)
+            title.addView(TextView(this).apply {
+                text = statusText(item.status)
+                textSize = 11f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(col)
+                background = shape((col and 0x00FFFFFF) or 0x26000000, 10)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
             val label = when {
                 item.status == "converting" -> "Stop"
                 running && item.status == "waiting" -> "Skip"
@@ -356,17 +508,20 @@ class MainActivity : Activity() {
                 else -> null
             }
             if (label != null) {
-                title.addView(Button(this).apply {
+                val actionBtn = Button(this).apply {
                     text = label
                     textSize = 12f
-                    minHeight = 0
-                    minimumHeight = 0
-                    minWidth = 0
-                    minimumWidth = 0
                     setOnClickListener { onItemButton(item) }
-                })
+                }
+                styleButton(actionBtn, 1)
+                actionBtn.minHeight = dp(32)
+                actionBtn.minimumHeight = dp(32)
+                actionBtn.minWidth = 0
+                actionBtn.minimumWidth = 0
+                actionBtn.setPadding(dp(12), 0, dp(12), 0)
+                title.addView(actionBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
             }
-            row.addView(title)
+            card.addView(title)
 
             // size / duration / estimate line
             val info = mutableListOf<String>()
@@ -376,33 +531,43 @@ class MainActivity : Activity() {
             if (est > 0) info.add("-> ~" + ConvertManager.fmtSize(est))
             if (ConvertManager.isLarge(item)) info.add("(large file)")
             if (info.isNotEmpty()) {
-                row.addView(TextView(this).apply {
+                card.addView(TextView(this).apply {
                     text = info.joinToString("  ")
-                    textSize = 11f
-                })
+                    textSize = 12f
+                    setTextColor(c(R.color.text2))
+                }, lp(top = 2))
             }
 
+            // settings of this video and the Config button
             if (item.status != "converting" && item.status != "done") {
                 val cfg = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 cfg.addView(
-                    TextView(this).apply { text = settingsSummary(item); textSize = 11f },
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    TextView(this).apply {
+                        text = settingsSummary(item)
+                        textSize = 12f
+                        setTextColor(c(R.color.text2))
+                    },
+                    lp(w = 0, weight = 1f)
                 )
-                cfg.addView(Button(this).apply {
+                val cfgBtn = Button(this).apply {
                     text = "Config"
                     textSize = 12f
-                    minHeight = 0
-                    minimumHeight = 0
-                    minWidth = 0
-                    minimumWidth = 0
                     setOnClickListener { showCustomDialog(item) }
-                })
-                row.addView(cfg)
+                }
+                styleButton(cfgBtn, 2)
+                cfgBtn.minHeight = dp(32)
+                cfgBtn.minimumHeight = dp(32)
+                cfgBtn.minWidth = 0
+                cfgBtn.minimumWidth = 0
+                cfgBtn.setPadding(dp(12), 0, dp(12), 0)
+                cfg.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+                card.addView(cfg, lp(top = 4))
             }
 
+            // progress
             val line = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -410,25 +575,49 @@ class MainActivity : Activity() {
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
                 progress = item.progress
+                val tint = if (item.status == "done") c(R.color.success) else c(R.color.primary)
+                progressTintList = ColorStateList.valueOf(tint)
+                progressBackgroundTintList = ColorStateList.valueOf(c(R.color.outline))
             }
             val pct = TextView(this).apply {
                 text = "${item.progress}%"
-                minWidth = (48 * dp).toInt()
+                textSize = 12f
+                setTextColor(c(R.color.text2))
+                minWidth = dp(44)
                 gravity = Gravity.END
             }
-            line.addView(bar, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            line.addView(pct)
-            row.addView(line)
+            line.addView(bar, lp(w = 0, weight = 1f))
+            line.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(line, lp(top = 6))
             rows[item] = Pair(bar, pct)
 
             if (item.status == "failed" && item.error != null) {
-                row.addView(TextView(this).apply { text = item.error; textSize = 12f })
+                card.addView(TextView(this).apply {
+                    text = item.error
+                    textSize = 12f
+                    setTextColor(c(R.color.error))
+                }, lp(top = 4))
             }
-            queueList.addView(row)
+            queueList.addView(card, lp(top = 10))
         }
     }
 
     // ---------- audio track and custom settings ----------
+
+    private fun showHelp() {
+        val dp = resources.displayMetrics.density
+        val pd = (16 * dp).toInt()
+        val tv = TextView(this).apply {
+            text = Help.TEXT
+            textSize = 14f
+            setPadding(pd, pd, pd, pd)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Help")
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Close", null)
+            .show()
+    }
 
     private fun settingsSummary(item: Item): String {
         val ov = item.own
