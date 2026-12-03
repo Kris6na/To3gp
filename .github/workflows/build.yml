@@ -6,6 +6,10 @@ on:
         description: "Publish the APK as a GitHub Release (needs signing secrets)"
         type: boolean
         default: true
+      cleanup:
+        description: "Clean up older releases, tags, and workflow runs (keep latest 3)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # needed to create/delete releases and tags
@@ -100,7 +104,7 @@ jobs:
             --title "To 3GP v${APP_VERSION}" --generate-notes
 
       - name: Clean up (keep 3 releases, tags, runs)
-        if: success()
+        if: success() && inputs.cleanup
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -142,3 +146,4 @@ jobs:
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" ||
               echo "::warning::Could not delete run $run_id"
           done
+          
