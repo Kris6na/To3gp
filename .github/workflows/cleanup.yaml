@@ -1,10 +1,11 @@
-name: Cleanup Old Releases
+name: Cleanup Old Releases and Runs
 
 on:
-  workflow_dispatch: # Runs only when you manually click "Run workflow" in the Actions tab
+  workflow_dispatch: # Runs only when you manually click "Run workflow"
 
 permissions:
   contents: write
+  actions: write # Required to delete workflow runs
 
 jobs:
   cleanup:
@@ -19,3 +20,12 @@ jobs:
           keep-old-minor-releases: false
           include-prerelease: false
           dry-run: false
+
+      - name: Delete old workflow runs
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          retain_days: 1 # Deletes runs older than 7 days
+          keep_minimum_runs: 3 # Always keeps at least the latest run per workflow
+          dry_run: false
