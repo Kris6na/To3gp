@@ -25,6 +25,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -76,10 +77,10 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_NOTIF_FIRST_START = 3
         private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
 
-        // Strict 3-size typography scale (Plus Jakarta Sans Regular only)
-        private const val T_TITLE = 20f     // App title & dialog/sheet headers
-        private const val T_PRIMARY = 15f   // Primary buttons, row labels/values, filenames & picker options
-        private const val T_BODY = 13f      // Everything else: descriptions, specs, chips, pills, section headers & card actions
+        // Strict 3-size typography scale (Plus Jakarta Sans Regular & Medium; no Bold)
+        private const val T_TITLE = 20f     // Medium: App title & dialog/sheet headers
+        private const val T_PRIMARY = 15f   // Medium: Primary buttons, row labels/values, filenames, options & Help headers/names (Regular for Help descriptions)
+        private const val T_BODY = 13f      // Regular: Descriptions, specs, chips, pills, section headers & card actions
 
         private const val IDLE_STATUS_TEXT = "Ready · Output: Movies/3GP"
     }
@@ -161,25 +162,29 @@ class MainActivity : AppCompatActivity() {
     private val cWarn: Int by lazy { getColor(R.color.warn) }
     private val cWarnContainer: Int by lazy { getColor(R.color.warn_container) }
 
-    // ---------- Bundled fonts (single Regular UI weight + Regular Mono for live status console) ----------
+    // ---------- Bundled fonts (Regular & Medium UI weights + Regular Mono for live status console) ----------
 
-    private val fontUi: Typeface by lazy {
+    private val fontRegular: Typeface by lazy {
         ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_regular) ?: Typeface.DEFAULT
+    }
+    private val fontMedium: Typeface by lazy {
+        ResourcesCompat.getFont(this, R.font.plus_jakarta_sans_medium) ?: Typeface.DEFAULT
     }
     private val fontMono: Typeface by lazy {
         ResourcesCompat.getFont(this, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE
     }
 
-    /** Factory for vertically balanced TextViews using the single UI font weight. */
+    /** Factory for vertically balanced TextViews (defaults to Medium for >= 15sp, Regular for 13sp). */
     private fun makeText(
         text: CharSequence = "",
         sizeSp: Float = T_BODY,
+        medium: Boolean = (sizeSp >= T_PRIMARY),
         color: Int = cOnSurface,
         tabular: Boolean = false
     ): TextView = TextView(this).apply {
         this.text = text
         textSize = sizeSp
-        typeface = fontUi
+        typeface = if (medium) fontMedium else fontRegular
         setTextColor(color)
         includeFontPadding = false
         if (tabular) fontFeatureSettings = "tnum"
@@ -764,7 +769,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(24)
         b.textSize = if (compact) T_BODY else T_PRIMARY
-        b.typeface = fontUi
+        b.typeface = if (compact) fontRegular else fontMedium
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -800,7 +805,7 @@ class MainActivity : AppCompatActivity() {
         b.strokeWidth = 0
         b.cornerRadius = dp(18)
         b.textSize = T_BODY
-        b.typeface = fontUi
+        b.typeface = fontRegular
         b.includeFontPadding = false
         b.gravity = Gravity.CENTER
         b.isAllCaps = false
@@ -1170,7 +1175,7 @@ class MainActivity : AppCompatActivity() {
         }
         col.addView(titleRow)
 
-        // Technical line and normal description share the exact same font style & size (T_BODY, fontUi)
+        // Technical line and normal description share the exact same font style & size (T_BODY, fontRegular)
         if (techLine != null) {
             col.addView(
                 makeText(formatTechLine(techLine), sizeSp = T_BODY, color = cOnSurfaceVariant, tabular = true).apply {
@@ -1353,12 +1358,11 @@ class MainActivity : AppCompatActivity() {
 
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-            body.addView(makeText(sec.title, sizeSp = T_BODY, color = cPrimary).apply {
-            })
+            body.addView(makeText(sec.title, sizeSp = T_PRIMARY, medium = true, color = cPrimary))
 
             if (sec.intro != null) {
                 body.addView(
-                    makeText(sec.intro, sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+                    makeText(sec.intro, sizeSp = T_PRIMARY, medium = false, color = cOnSurfaceVariant).apply {
                         setLineSpacing(dp(2).toFloat(), 1.25f)
                     },
                     lp(top = 6)
@@ -1369,13 +1373,14 @@ class MainActivity : AppCompatActivity() {
                 val sb = SpannableStringBuilder()
                 val prefix = "${item.name}: "
                 sb.append(prefix)
+                sb.setSpan(TypefaceSpan(fontMedium), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.setSpan(ForegroundColorSpan(cOnSurface), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val descStart = sb.length
                 sb.append(item.desc)
                 sb.setSpan(ForegroundColorSpan(cOnSurfaceVariant), descStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
                 body.addView(
-                    makeText(sb, sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+                    makeText(sb, sizeSp = T_PRIMARY, medium = false, color = cOnSurfaceVariant).apply {
                         setLineSpacing(dp(2).toFloat(), 1.25f)
                     },
                     lp(top = 6)
