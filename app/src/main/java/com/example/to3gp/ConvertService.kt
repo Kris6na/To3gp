@@ -120,17 +120,28 @@ class ConvertService : Service() {
     private fun work(todo: List<Item>) {
         var ok = 0
         var failed = 0
+        var skipped = 0
         try {
             var batch = todo
             while (batch.isNotEmpty() && !ConvertManager.cancelAll) {
                 for ((n, item) in batch.withIndex()) {
                     if (ConvertManager.cancelAll) break
                     if (item.cancel) { setStatus(item, "stopped"); continue }
+                    if (item.sizeBytes <= 0) ConvertManager.ensureSize(this, item)
+                    if (ConvertManager.isTooLarge(item)) {
+                        setStatus(item, "skipped", ConvertManager.TOO_LARGE_REASON)
+                        skipped++
+                        continue
+                    }
                     setStatus(item, "converting")
                     updateNotification(n + 1, batch.size, item.name, 0)
                     val err = convertOne(item, n + 1, batch.size)
                     when {
                         err == null -> { setStatus(item, "done"); item.closeFd(); ok++ }
+                        err == "too_large" -> {
+                            setStatus(item, "skipped", ConvertManager.TOO_LARGE_REASON)
+                            skipped++
+                        }
                         ConvertManager.cancelAll || item.cancel -> setStatus(item, "stopped")
                         else -> { setStatus(item, "failed", err); failed++ }
                     }
@@ -142,8 +153,9 @@ class ConvertService : Service() {
         } catch (t: Throwable) {
             ConvertManager.log("Error: ${t.message}")
         } finally {
+            val skippedPart = if (skipped > 0) ", $skipped skipped" else ""
             val summary = (if (ConvertManager.cancelAll) "Stopped. " else "Finished. ") +
-                    "$ok done, $failed failed."
+                    "$ok done, $failed failed$skippedPart."
             ConvertManager.running = false
             ConvertManager.log("$summary\nFiles are in Movies/3GP")
             ConvertManager.changed()
@@ -204,6 +216,11 @@ class ConvertService : Service() {
         val directIn: String? = if (allFiles) {
             item.path?.takeIf { File(it).canRead() } ?: ConvertManager.resolvePath(this, item.uri)
         } else null
+        if (item.sizeBytes <= 0 && directIn != null) {
+            val len = File(directIn).length()
+            if (len > 0) item.sizeBytes = len
+        }
+        if (ConvertManager.isTooLarge(item)) return "too_large"
         val directOut = allFiles
         val safeName = item.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(100).ifBlank { "video" }
 

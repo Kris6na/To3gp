@@ -66,7 +66,7 @@ object ConvertManager {
     )
 
     class Item(val uri: Uri, val name: String) {
-        @Volatile var status = "waiting"   // waiting, converting, done, failed, stopped
+        @Volatile var status = "waiting"   // waiting, converting, done, failed, stopped, skipped
         @Volatile var error: String? = null
         @Volatile var progress = 0
         @Volatile var cancel = false
@@ -162,11 +162,44 @@ object ConvertManager {
         else String.format(Locale.US, "%d:%02d", s / 60, s % 60)
     }
 
+    const val LARGE_BYTES = 300L * 1024 * 1024      // 300 MB
+    const val TOO_LARGE_BYTES = 500L * 1024 * 1024  // 500 MB
+    const val TOO_LARGE_REASON = "Over 500 MB — skipped automatically."
+
+    fun isTooLarge(item: Item): Boolean =
+        item.sizeBytes >= TOO_LARGE_BYTES
+
     fun isLarge(item: Item): Boolean =
-        item.sizeBytes > (1L shl 30) || item.durationMs > 3_600_000L
+        item.sizeBytes in LARGE_BYTES until TOO_LARGE_BYTES
+
+    /** Resolves file size if not already known. */
+    fun ensureSize(ctx: Context, item: Item) {
+        if (item.sizeBytes > 0) return
+        val fd = item.pfd
+        if (fd != null && fd.statSize > 0) {
+            item.sizeBytes = fd.statSize
+            return
+        }
+        try {
+            ctx.contentResolver.query(item.uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+                ?.use { c ->
+                    if (c.moveToFirst()) {
+                        val i = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (i >= 0 && !c.isNull(i)) item.sizeBytes = c.getLong(i)
+                    }
+                }
+        } catch (e: Exception) { }
+        if (item.sizeBytes <= 0 && item.path != null) {
+            try {
+                val len = File(item.path!!).length()
+                if (len > 0) item.sizeBytes = len
+            } catch (e: Exception) { }
+        }
+    }
 
     /**
      * Fast metadata pass on queue add: resolves path, file size, and duration only.
+     * Videos 500 MB+ are flagged as skipped automatically.
      * Audio tracks and detailed metadata are scanned lazily when requested in Config or Info.
      */
     fun loadInfo(ctx: Context, item: Item) {
@@ -174,27 +207,14 @@ object ConvertManager {
             item.path = resolvePath(ctx, item.uri)
         }
 
-        val fd = item.pfd
-        if (fd != null && fd.statSize > 0) {
-            item.sizeBytes = fd.statSize
-        } else {
-            try {
-                ctx.contentResolver.query(item.uri, arrayOf(OpenableColumns.SIZE), null, null, null)
-                    ?.use { c ->
-                        if (c.moveToFirst()) {
-                            val i = c.getColumnIndex(OpenableColumns.SIZE)
-                            if (i >= 0 && !c.isNull(i)) item.sizeBytes = c.getLong(i)
-                        }
-                    }
-            } catch (e: Exception) { }
-        }
-        if (item.sizeBytes <= 0 && item.path != null) {
-            try {
-                val len = File(item.path!!).length()
-                if (len > 0) item.sizeBytes = len
-            } catch (e: Exception) { }
+        ensureSize(ctx, item)
+
+        if (isTooLarge(item) && item.status == "waiting") {
+            item.status = "skipped"
+            item.error = TOO_LARGE_REASON
         }
 
+        val fd = item.pfd
         val r = MediaMetadataRetriever()
         try {
             if (fd != null) r.setDataSource(fd.fileDescriptor)

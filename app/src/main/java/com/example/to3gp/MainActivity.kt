@@ -441,7 +441,12 @@ class MainActivity : Activity() {
     } catch (e: Exception) { 0L }
 
     private fun pending(): List<Item> =
-        ConvertManager.queue.filter { it.status in listOf("waiting", "failed", "stopped") }
+        ConvertManager.queue.filter {
+            it.status in listOf("waiting", "failed", "stopped") && !ConvertManager.isTooLarge(it)
+        }
+
+    private fun skippedTooLargeCount(): Int =
+        ConvertManager.queue.count { it.status == "skipped" || ConvertManager.isTooLarge(it) }
 
     private fun refreshAll() {
         val r = ConvertManager.running
@@ -456,12 +461,18 @@ class MainActivity : Activity() {
 
     private fun updateSummary() {
         val todo = pending()
-        summaryView.text = if (todo.isEmpty()) {
-            "Free space: ${ConvertManager.fmtSize(freeBytes())}"
-        } else {
-            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
-            "${todo.size} to convert, estimated output ~${ConvertManager.fmtSize(est)}, " +
-                    "free space ${ConvertManager.fmtSize(freeBytes())}"
+        val skipped = skippedTooLargeCount()
+        val freeTxt = ConvertManager.fmtSize(freeBytes())
+        summaryView.text = when {
+            todo.isEmpty() && skipped > 0 ->
+                "$skipped skipped (500 MB+ limit), free space $freeTxt"
+            todo.isEmpty() ->
+                "Free space: $freeTxt"
+            else -> {
+                val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
+                val skipPart = if (skipped > 0) ", $skipped skipped" else ""
+                "${todo.size} to convert$skipPart, est. ~${ConvertManager.fmtSize(est)}, free $freeTxt"
+            }
         }
     }
 
@@ -638,7 +649,7 @@ class MainActivity : Activity() {
         "converting" -> c(R.color.primary_text)
         "done" -> c(R.color.success)
         "failed" -> c(R.color.error)
-        "stopped" -> c(R.color.warn)
+        "stopped", "skipped" -> c(R.color.warn)
         else -> c(R.color.text2)
     }
 
@@ -694,6 +705,8 @@ class MainActivity : Activity() {
 
             // ---- Zone 2: Compact technical info strip ----
             val infoParts = mutableListOf<String>()
+            val tooLarge = ConvertManager.isTooLarge(item)
+            val large = ConvertManager.isLarge(item)
             if (item.status == "done" && item.outputSizeBytes > 0) {
                 if (item.sizeBytes > 0) {
                     infoParts.add("${ConvertManager.fmtSize(item.sizeBytes)} → ${ConvertManager.fmtSize(item.outputSizeBytes)}")
@@ -704,13 +717,33 @@ class MainActivity : Activity() {
             } else {
                 if (item.sizeBytes > 0) infoParts.add(ConvertManager.fmtSize(item.sizeBytes))
                 if (item.durationMs > 0) infoParts.add(ConvertManager.fmtDuration(item.durationMs))
-                val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
-                if (est > 0) infoParts.add("→ ~${ConvertManager.fmtSize(est)}")
-                if (ConvertManager.isLarge(item)) infoParts.add("Large")
+                if (!tooLarge) {
+                    val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
+                    if (est > 0) infoParts.add("→ ~${ConvertManager.fmtSize(est)}")
+                }
+                if (tooLarge) infoParts.add("Too large")
+                else if (large) infoParts.add("Large")
             }
             if (infoParts.isNotEmpty()) {
+                val rawInfo = infoParts.joinToString(" · ")
+                val sb = SpannableStringBuilder(formatTechLine(rawInfo))
+                if (item.status != "done") {
+                    if (tooLarge) {
+                        val idx = rawInfo.lastIndexOf("Too large")
+                        if (idx >= 0) {
+                            sb.setSpan(ForegroundColorSpan(c(R.color.error)), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(StyleSpan(Typeface.BOLD), idx, idx + 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    } else if (large) {
+                        val idx = rawInfo.lastIndexOf("Large")
+                        if (idx >= 0) {
+                            sb.setSpan(ForegroundColorSpan(c(R.color.warn)), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            sb.setSpan(StyleSpan(Typeface.BOLD), idx, idx + 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
+                }
                 card.addView(TextView(this).apply {
-                    text = formatTechLine(infoParts.joinToString(" · "))
+                    text = sb
                     styleTechText(this, sizeSp = 11.5f, singleLine = true)
                     setTextColor(c(R.color.text2))
                 }, lp(top = 5))
@@ -759,6 +792,12 @@ class MainActivity : Activity() {
                     textSize = 12f
                     setTextColor(c(R.color.error))
                 }, lp(top = 6))
+            } else if (item.status == "skipped" || tooLarge) {
+                card.addView(TextView(this).apply {
+                    text = item.error ?: ConvertManager.TOO_LARGE_REASON
+                    textSize = 12f
+                    setTextColor(c(R.color.warn))
+                }, lp(top = 5))
             }
 
             // ---- Zone 3: Unified bottom action bar ----
@@ -769,7 +808,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
 
-            // Left: Info (always) + Config (when waiting / stopped / failed)
+            // Left: Info (always) + Config (when waiting / stopped / failed and not too large)
             val infoBtn = Button(this).apply {
                 text = "Info"
                 setOnClickListener { showFileInfoDialog(item) }
@@ -777,7 +816,7 @@ class MainActivity : Activity() {
             styleCardAction(infoBtn, 1)
             actionBar.addView(infoBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
 
-            if (item.status != "converting" && item.status != "done") {
+            if (item.status !in listOf("converting", "done", "skipped") && !tooLarge) {
                 val cfgBtn = Button(this).apply {
                     text = "Config"
                     setOnClickListener { showCustomDialog(item) }
@@ -1960,8 +1999,15 @@ class MainActivity : Activity() {
             return
         }
         val todo = pending()
+        val skipped = skippedTooLargeCount()
         if (todo.isEmpty()) {
-            logView.text = "Nothing to convert."
+            if (skipped > 0) {
+                val msg = "Nothing to convert. $skipped video(s) over 500 MB skipped automatically."
+                logView.text = msg
+                Toast.makeText(this, "Skipped $skipped video(s) over 500 MB", Toast.LENGTH_SHORT).show()
+            } else {
+                logView.text = "Nothing to convert."
+            }
             return
         }
 
@@ -1977,15 +2023,21 @@ class MainActivity : Activity() {
         val large = todo.filter { ConvertManager.isLarge(it) }
         if (large.isNotEmpty()) {
             warnings.add(
-                "${large.size} large video(s) (over 1 GB or 1 hour) will take a long time." +
+                "${large.size} large video(s) (300 MB+) may take a long time and warm up your phone." +
                         if (!hasAllFiles())
                             " They will also be copied to temporary storage first, which needs " +
                                     "extra space. All-files access avoids the copy."
                         else ""
             )
         }
+        if (skipped > 0 && warnings.isNotEmpty()) {
+            warnings.add("$skipped video(s) over 500 MB (Too large) will be skipped automatically.")
+        }
 
         if (warnings.isEmpty()) {
+            if (skipped > 0) {
+                Toast.makeText(this, "Skipping $skipped video(s) over 500 MB", Toast.LENGTH_SHORT).show()
+            }
             beginService()
         } else {
             showStartWarningDialog(warnings.joinToString("\n\n"))
