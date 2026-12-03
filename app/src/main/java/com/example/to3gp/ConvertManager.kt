@@ -186,30 +186,42 @@ object ConvertManager {
         ctx.getSystemService(PowerManager::class.java).currentThermalStatus
     } catch (e: Exception) { PowerManager.THERMAL_STATUS_NONE }
 
+    /**
+     * Trust the real battery temperature when available so OEMs that report
+     * THERMAL_STATUS_SEVERE early (e.g. ~38°C on ColorOS/OxygenOS) don't false-trigger.
+     * Still respect OS CRITICAL/EMERGENCY states as a hard safety backstop.
+     */
     fun isOverheating(ctx: Context): Boolean {
         val temp = batteryTempC(ctx)
-        if (temp >= THERMAL_STOP_C) return true
+        if (temp > 0f) {
+            return temp >= THERMAL_STOP_C || thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_CRITICAL
+        }
         return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_SEVERE
     }
 
     fun isCriticalHeat(ctx: Context): Boolean {
         val temp = batteryTempC(ctx)
-        if (temp >= THERMAL_IMMEDIATE_C) return true
+        if (temp > 0f) {
+            return temp >= THERMAL_IMMEDIATE_C || thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_EMERGENCY
+        }
         return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_CRITICAL
     }
 
     fun isWarm(ctx: Context): Boolean {
         val temp = batteryTempC(ctx)
-        if (temp >= THERMAL_WARN_C) return true
-        return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_MODERATE
+        if (temp > 0f) return temp >= THERMAL_WARN_C
+        return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_SEVERE
     }
 
     fun formatTemp(tempC: Float): String = String.format(Locale.US, "%.1f°C", tempC)
 
     fun thermalReason(ctx: Context): String {
         val temp = batteryTempC(ctx)
-        return if (temp > 0f) "phone too hot (${formatTemp(temp)})"
-        else "device thermal throttling"
+        return when {
+            temp >= THERMAL_STOP_C -> "phone too hot (${formatTemp(temp)})"
+            temp > 0f -> "device critical thermal limit (${formatTemp(temp)})"
+            else -> "device thermal throttling"
+        }
     }
 
     fun isTooLarge(item: Item): Boolean =
