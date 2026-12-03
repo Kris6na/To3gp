@@ -60,9 +60,17 @@ class MainActivity : Activity() {
     private lateinit var queueList: LinearLayout
     private lateinit var logView: TextView
 
+    companion object {
+        private const val REQ_PICK_VIDEOS = 1
+        private const val REQ_NOTIF_SERVICE = 2
+        private const val REQ_NOTIF_FIRST_START = 3
+        private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private val rows = HashMap<Item, Pair<ProgressBar, TextView>>()
     private val openDialogs = mutableListOf<Dialog>()
+    private var askStorageAfterNotif = false
 
     private val listener = object : ConvertManager.Listener {
         override fun onQueueChanged() { handler.post { refreshAll() } }
@@ -90,7 +98,7 @@ class MainActivity : Activity() {
                         addCategory(Intent.CATEGORY_OPENABLE)
                         type = "video/*"
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    }, 1
+                    }, REQ_PICK_VIDEOS
                 )
             }
         }
@@ -206,9 +214,9 @@ class MainActivity : Activity() {
         updatePresetRow()
         if (savedInstanceState == null) handleShare(intent)
 
-        // Ask for "All files access" on first launch (Android 11+, incl. Android 16)
-        if (savedInstanceState == null && Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) {
-            requestAllFilesAccess()
+        // Ask for notification and storage permissions sequentially on first start
+        if (savedInstanceState == null) {
+            requestFirstStartPermissions()
         }
     }
 
@@ -331,6 +339,44 @@ class MainActivity : Activity() {
     private fun hasAllFiles(): Boolean =
         Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
 
+    private fun hasNotifPermission(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Prompts for notifications (Android 13+) then All-files storage access (Android 11+)
+     * sequentially on first app start so the Settings screen doesn't cover the notification dialog.
+     */
+    private fun requestFirstStartPermissions() {
+        val p = prefs()
+        if (p.getBoolean(PREF_FIRST_START_PERMS, false)) return
+        p.edit().putBoolean(PREF_FIRST_START_PERMS, true).apply()
+
+        val needNotif = !hasNotifPermission()
+        val needStorage = Build.VERSION.SDK_INT >= 30 && !hasAllFiles()
+        when {
+            needNotif -> {
+                askStorageAfterNotif = needStorage
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_FIRST_START)
+            }
+            needStorage -> requestAllFilesAccess()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF_FIRST_START && askStorageAfterNotif) {
+            askStorageAfterNotif = false
+            if (Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) {
+                requestAllFilesAccess()
+            }
+        }
+    }
+
     private fun requestAllFilesAccess() {
         if (Build.VERSION.SDK_INT < 30) return
         try {
@@ -350,7 +396,7 @@ class MainActivity : Activity() {
     @Deprecated("Simple picker flow")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 1 || resultCode != RESULT_OK || data == null) return
+        if (requestCode != REQ_PICK_VIDEOS || resultCode != RESULT_OK || data == null) return
 
         val uris = mutableListOf<Uri>()
         data.clipData?.let { clip ->
@@ -2045,10 +2091,8 @@ class MainActivity : Activity() {
     }
 
     private fun beginService() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        if (!hasNotifPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_SERVICE)
         }
         startForegroundService(
             Intent(this, ConvertService::class.java).setAction(ConvertService.ACTION_START)
