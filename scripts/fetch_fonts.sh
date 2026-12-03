@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads Plus Jakarta Sans (Regular, Medium) and JetBrains Mono (Regular) static TTFs
+# Downloads Plus Jakarta Sans (Regular) and JetBrains Mono (Regular) static TTFs
 # into app/src/main/res/font/ for offline bundling in the APK.
 set -euo pipefail
 
@@ -39,7 +39,6 @@ JBM_PRIMARY="https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fo
 JBM_FALLBACK="https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/static"
 
 fetch_ttf "$OUT/plus_jakarta_sans_regular.ttf" "$PJS_PRIMARY/PlusJakartaSans-Regular.ttf" "$PJS_FALLBACK/PlusJakartaSans-Regular.ttf"
-fetch_ttf "$OUT/plus_jakarta_sans_medium.ttf"  "$PJS_PRIMARY/PlusJakartaSans-Medium.ttf"  "$PJS_FALLBACK/PlusJakartaSans-Medium.ttf"
 fetch_ttf "$OUT/jetbrains_mono_regular.ttf"    "$JBM_PRIMARY/JetBrainsMono-Regular.ttf"   "$JBM_FALLBACK/JetBrainsMono-Regular.ttf"
 
 ls -lh "$OUT"/*.ttf
