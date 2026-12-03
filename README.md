@@ -94,7 +94,7 @@ Edit `FFMPEG_TAG` in `scripts/build_ffmpeg.sh` (a tag from github.com/FFmpeg/FFm
   If granted, videos are read directly from storage and output is written to Movies/3GP.
   If denied, the app copies each video to temporary storage first and saves via MediaStore
   (needs extra free space for large videos).
-- Notifications: shows conversion progress. Conversion runs as a foreground service.
+- Notifications: requested on first launch (Android 13+) to show conversion progress. Conversion runs as a foreground service.
 - Note: Google Play only allows All files access for apps that qualify in its policy declaration form.
 
 ## Stopping
