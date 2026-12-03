@@ -65,6 +65,18 @@ class MainActivity : Activity() {
         private const val REQ_NOTIF_SERVICE = 2
         private const val REQ_NOTIF_FIRST_START = 3
         private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
+
+        // Standardized typography scale (sp)
+        private const val T_APP_TITLE = 24f
+        private const val T_DIALOG = 20f
+        private const val T_ITEM = 16f
+        private const val T_BODY = 14.5f
+        private const val T_SUB = 13f
+        private const val T_TECH = 12.5f
+        private const val T_BADGE = 11.5f
+        private const val T_PILL = 10.5f
+
+        private const val IDLE_STATUS_TEXT = "Ready · Output: Movies/3GP"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -75,20 +87,20 @@ class MainActivity : Activity() {
     private val listener = object : ConvertManager.Listener {
         override fun onQueueChanged() { handler.post { refreshAll() } }
         override fun onProgress(item: Item) { handler.post { updateRow(item) } }
-        override fun onLog(text: String) { handler.post { logView.text = text } }
+        override fun onLog(text: String) { handler.post { setStatusText(text) } }
     }
 
     private fun prefs() = getSharedPreferences("prefs", MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = dp(16)
+        val pad = dp(14)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(16), pad, pad)
+            setPadding(pad, dp(10), pad, dp(10))
         }
-        applySystemBarPadding(root, baseLeft = pad, baseTop = dp(12), baseRight = pad, baseBottom = pad)
+        applySystemBarPadding(root, baseLeft = pad, baseTop = dp(8), baseRight = pad, baseBottom = dp(10))
 
         addBtn = Button(this).apply {
             text = "Add videos"
@@ -119,17 +131,20 @@ class MainActivity : Activity() {
             text = "Grant all-files access"
             setOnClickListener { requestAllFilesAccess() }
         }
-        summaryView = TextView(this).apply { textSize = 12f; setTextColor(c(R.color.text2)) }
+        summaryView = TextView(this).apply {
+            textSize = T_SUB
+            setTextColor(c(R.color.text2))
+        }
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(0, dp(2), 0, dp(8))
         }
         logView = TextView(this).apply {
-            textSize = 11f
+            textSize = T_TECH
             typeface = Typeface.MONOSPACE
             setTextColor(c(R.color.text2))
             background = shape(c(R.color.surface), 12, c(R.color.outline))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
 
         // ---- header: title and help button ----
@@ -140,43 +155,39 @@ class MainActivity : Activity() {
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(TextView(this).apply {
             text = "To 3GP"
-            textSize = 24f
+            textSize = T_APP_TITLE
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c(R.color.text))
         })
         titles.addView(TextView(this).apply {
             text = "Videos for old phones"
-            textSize = 12f
+            textSize = T_SUB
             setTextColor(c(R.color.text2))
         })
         header.addView(titles, lp(w = 0, weight = 1f))
         val helpBtn = Button(this).apply {
             text = "?"
-            textSize = 16f
             contentDescription = "Help"
             setOnClickListener { showHelp() }
         }
         styleButton(helpBtn, 1)
-        helpBtn.minWidth = dp(44)
-        helpBtn.minimumWidth = dp(44)
+        helpBtn.textSize = 18f
+        helpBtn.minWidth = dp(42)
+        helpBtn.minimumWidth = dp(42)
+        helpBtn.minHeight = dp(42)
+        helpBtn.minimumHeight = dp(42)
         helpBtn.setPadding(0, 0, 0, 0)
-        header.addView(helpBtn, lp(w = dp(44)))
+        header.addView(helpBtn, lp(w = dp(42)))
         root.addView(header)
 
-        // ---- main actions ----
-        styleButton(addBtn, 1)
-        styleButton(startBtn, 0)
+        // ---- top bar: main actions + Quality preset & Processing mode (no extra outer box) ----
+        styleButton(addBtn, 0)
+        styleButton(startBtn, 1)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(addBtn, lp(w = 0, weight = 1f, end = 8))
         actions.addView(startBtn, lp(w = 0, weight = 1f))
-        root.addView(actions, lp(top = 16))
+        root.addView(actions, lp(top = 12))
 
-        // ---- settings card: Quality preset & Processing mode rows ----
-        val settings = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = shape(c(R.color.surface), 14, c(R.color.outline))
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
         val pRow = buildSettingRow("Quality preset") { showPresetDialog() }
         presetRow = pRow.first
         presetValueView = pRow.second
@@ -187,28 +198,31 @@ class MainActivity : Activity() {
         modeValueView = mRow.second
         modeSubView = mRow.third
 
-        settings.addView(presetRow, lp())
-        settings.addView(modeRow, lp(top = 8))
-        root.addView(settings, lp(top = 12))
+        root.addView(presetRow, lp(top = 10))
+        root.addView(modeRow, lp(top = 6))
 
         styleButton(permBtn, 1)
-        root.addView(permBtn, lp(top = 12))
+        root.addView(permBtn, lp(top = 8))
 
-        // ---- summary line with Clear queue ----
-        styleButton(clearBtn, 2)
+        // ---- divider distinguishing top bar from queue area ----
+        root.addView(makeDivider(0.85f), lp(h = dp(1), top = 12, bottom = 6))
+
+        // ---- queue summary line with Clear queue ----
+        styleCardAction(clearBtn, 2)
+        clearBtn.setPadding(dp(8), 0, dp(2), 0)
         val sumRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         sumRow.addView(summaryView, lp(w = 0, weight = 1f))
         sumRow.addView(clearBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(sumRow, lp(top = 12))
+        root.addView(sumRow, lp(bottom = 2))
 
         root.addView(
             ScrollView(this).apply { addView(queueList) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         )
-        root.addView(logView, lp(top = 8))
+        root.addView(logView, lp(top = 6))
         setContentView(root)
         updateModeRow()
         updatePresetRow()
@@ -258,12 +272,11 @@ class MainActivity : Activity() {
         label: String,
         onClick: () -> Unit
     ): Triple<LinearLayout, TextView, TextView> {
-        val fg = c(R.color.on_tonal)
-        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+        val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x26000000)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = RippleDrawable(ripple, shape(c(R.color.tonal), 12), null)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = RippleDrawable(ripple, shape(c(R.color.surface), 12, c(R.color.outline)), null)
+            setPadding(dp(13), dp(9), dp(13), dp(9))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -274,17 +287,17 @@ class MainActivity : Activity() {
         }
         val labelView = TextView(this).apply {
             text = label
-            textSize = 13f
-            setTextColor(c(R.color.text2))
+            textSize = T_BODY
+            setTextColor(c(R.color.text))
         }
         val valueView = TextView(this).apply {
-            textSize = 14f
+            textSize = T_ITEM
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(fg)
+            setTextColor(c(R.color.primary_text))
         }
         val chevron = TextView(this).apply {
             text = "›"
-            textSize = 18f
+            textSize = 20f
             setTextColor(c(R.color.text2))
         }
         topLine.addView(labelView, lp(w = 0, weight = 1f))
@@ -292,13 +305,13 @@ class MainActivity : Activity() {
         topLine.addView(chevron, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
 
         val subView = TextView(this).apply {
-            styleTechText(this, sizeSp = 11.5f, singleLine = false)
+            styleTechText(this, sizeSp = T_TECH, singleLine = false)
             setTextColor(c(R.color.text2))
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
         row.addView(topLine, lp())
-        row.addView(subView, lp(top = 3))
+        row.addView(subView, lp(top = 2))
         return Triple(row, valueView, subView)
     }
 
@@ -311,7 +324,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         ConvertManager.listener = listener
-        logView.text = ConvertManager.logText
+        setStatusText(ConvertManager.logText)
         refreshAll()
     }
 
@@ -494,13 +507,37 @@ class MainActivity : Activity() {
     private fun skippedTooLargeCount(): Int =
         ConvertManager.queue.count { it.status == "skipped" || ConvertManager.isTooLarge(it) }
 
+    private fun setStatusText(text: String) {
+        logView.text = text.ifBlank { IDLE_STATUS_TEXT }
+    }
+
     private fun refreshAll() {
         val r = ConvertManager.running
-        setViewEnabled(clearBtn, !r)
+        val hasPending = pending().isNotEmpty()
+        setViewEnabled(clearBtn, !r && ConvertManager.queue.isNotEmpty())
         setViewEnabled(presetRow, !r)
         setViewEnabled(modeRow, !r)
-        startBtn.text = if (r) "Stop all" else "Start queue"
-        styleButton(startBtn, if (r) 3 else 0)
+
+        if (r) {
+            styleButton(addBtn, 1)
+            addBtn.alpha = 1f
+            startBtn.text = "Stop all"
+            styleButton(startBtn, 3)
+            startBtn.alpha = 1f
+        } else if (hasPending) {
+            styleButton(addBtn, 1)
+            addBtn.alpha = 1f
+            startBtn.text = "Start queue"
+            styleButton(startBtn, 0)
+            startBtn.alpha = 1f
+        } else {
+            styleButton(addBtn, 0)
+            addBtn.alpha = 1f
+            startBtn.text = "Start queue"
+            styleButton(startBtn, 1)
+            startBtn.alpha = 0.6f
+        }
+
         renderQueue()
         updateSummary()
     }
@@ -535,7 +572,7 @@ class MainActivity : Activity() {
         Typeface.create("sans-serif-condensed", Typeface.NORMAL)
     }
 
-    private fun styleTechText(tv: TextView, sizeSp: Float = 11.5f, singleLine: Boolean = true) {
+    private fun styleTechText(tv: TextView, sizeSp: Float = T_TECH, singleLine: Boolean = true) {
         tv.textSize = sizeSp
         tv.typeface = compactTechTypeface
         tv.fontFeatureSettings = "tnum"
@@ -601,10 +638,12 @@ class MainActivity : Activity() {
             else -> c(R.color.primary_text)
         }
         b.setTextColor(fg)
+        b.textSize = if (kind == 2) T_BODY else T_ITEM
+        b.typeface = if (kind == 0 || kind == 3) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         b.isAllCaps = false
         b.stateListAnimator = null
-        b.minHeight = dp(44)
-        b.minimumHeight = dp(44)
+        b.minHeight = dp(46)
+        b.minimumHeight = dp(46)
         b.setPadding(dp(16), 0, dp(16), 0)
         val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
         b.background = RippleDrawable(ripple, shape(fill, 12), null)
@@ -623,14 +662,15 @@ class MainActivity : Activity() {
             else -> c(R.color.primary_text)
         }
         b.setTextColor(fg)
-        b.textSize = 12f
+        b.textSize = T_SUB
+        b.typeface = Typeface.DEFAULT_BOLD
         b.isAllCaps = false
         b.stateListAnimator = null
-        b.minHeight = dp(34)
-        b.minimumHeight = dp(34)
+        b.minHeight = dp(36)
+        b.minimumHeight = dp(36)
         b.minWidth = 0
         b.minimumWidth = 0
-        b.setPadding(dp(12), 0, dp(12), 0)
+        b.setPadding(dp(13), 0, dp(13), 0)
         val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
         b.background = RippleDrawable(ripple, shape(fill, 9), null)
     }
@@ -673,7 +713,7 @@ class MainActivity : Activity() {
         }
         container.addView(TextView(this).apply {
             text = title
-            textSize = 18f
+            textSize = T_DIALOG
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c(R.color.text))
             maxLines = 2
@@ -709,9 +749,9 @@ class MainActivity : Activity() {
             queueList.addView(TextView(this).apply {
                 text = "Queue is empty.\nTap \"Add videos\" to begin."
                 gravity = Gravity.CENTER
-                textSize = 14f
+                textSize = T_BODY
                 setTextColor(c(R.color.text2))
-                setPadding(0, dp(32), 0, dp(32))
+                setPadding(0, dp(24), 0, dp(24))
             })
             return
         }
@@ -731,7 +771,7 @@ class MainActivity : Activity() {
             }
             titleRow.addView(TextView(this).apply {
                 text = "${i + 1}. ${item.name}"
-                textSize = 15f
+                textSize = T_ITEM
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(c(R.color.text))
                 maxLines = 2
@@ -741,7 +781,7 @@ class MainActivity : Activity() {
             val col = statusColor(item.status)
             titleRow.addView(TextView(this).apply {
                 text = statusText(item.status)
-                textSize = 11f
+                textSize = T_BADGE
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(col)
                 background = shape((col and 0x00FFFFFF) or 0x26000000, 10)
@@ -790,9 +830,9 @@ class MainActivity : Activity() {
                 }
                 card.addView(TextView(this).apply {
                     text = sb
-                    styleTechText(this, sizeSp = 11.5f, singleLine = true)
+                    styleTechText(this, sizeSp = T_TECH, singleLine = true)
                     setTextColor(c(R.color.text2))
-                }, lp(top = 5))
+                }, lp(top = 4))
             }
 
             // Custom overrides / audio track summary (only shown when customized)
@@ -800,7 +840,7 @@ class MainActivity : Activity() {
             if (customLine != null) {
                 card.addView(TextView(this).apply {
                     text = formatTechLine(customLine)
-                    styleTechText(this, sizeSp = 11f, singleLine = false)
+                    styleTechText(this, sizeSp = T_TECH, singleLine = false)
                     setTextColor(c(R.color.primary_text))
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
@@ -821,7 +861,7 @@ class MainActivity : Activity() {
                 }
                 val pct = TextView(this).apply {
                     text = "${item.progress}%"
-                    styleTechText(this, sizeSp = 11.5f, singleLine = true)
+                    styleTechText(this, sizeSp = T_TECH, singleLine = true)
                     setTextColor(c(R.color.text2))
                     minWidth = dp(38)
                     gravity = Gravity.END
@@ -835,21 +875,21 @@ class MainActivity : Activity() {
             if (item.status == "failed" && item.error != null) {
                 card.addView(TextView(this).apply {
                     text = item.error
-                    textSize = 12f
+                    textSize = T_SUB
                     setTextColor(c(R.color.error))
-                }, lp(top = 6))
+                }, lp(top = 5))
             } else if (item.status == "skipped" || tooLarge) {
                 card.addView(TextView(this).apply {
                     text = item.error ?: ConvertManager.TOO_LARGE_REASON
-                    textSize = 12f
+                    textSize = T_SUB
                     setTextColor(c(R.color.warn))
-                }, lp(top = 5))
+                }, lp(top = 4))
             } else if (item.status == "stopped" && item.error != null) {
                 card.addView(TextView(this).apply {
                     text = item.error
-                    textSize = 12f
+                    textSize = T_SUB
                     setTextColor(c(R.color.warn))
-                }, lp(top = 5))
+                }, lp(top = 4))
             }
 
             // ---- Zone 3: Unified bottom action bar ----
@@ -897,7 +937,7 @@ class MainActivity : Activity() {
             }
 
             card.addView(actionBar, lp())
-            queueList.addView(card, lp(top = 10))
+            queueList.addView(card, lp(top = if (i == 0) 4 else 8))
         }
     }
 
@@ -932,14 +972,14 @@ class MainActivity : Activity() {
         }
         titleRow.addView(TextView(this).apply {
             text = title
-            textSize = 15f
+            textSize = T_ITEM
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c(R.color.text))
         }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
         if (isDefault) {
             titleRow.addView(TextView(this).apply {
                 text = "DEFAULT"
-                textSize = 9.5f
+                textSize = T_PILL
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.05f
                 setTextColor(c(R.color.primary_text))
@@ -952,16 +992,16 @@ class MainActivity : Activity() {
         if (techLine != null) {
             col.addView(TextView(this).apply {
                 text = formatTechLine(techLine)
-                styleTechText(this, sizeSp = 11.5f, singleLine = true)
+                styleTechText(this, sizeSp = T_TECH, singleLine = true)
                 setTextColor(c(R.color.text2))
             }, lp(top = 2))
         }
         if (descLine != null) {
             col.addView(TextView(this).apply {
                 text = descLine
-                textSize = 13f
+                textSize = T_BODY
                 setTextColor(c(R.color.text))
-                alpha = 0.78f
+                alpha = 0.8f
             }, lp(top = 4))
         }
         row.addView(col, lp(w = 0, weight = 1f))
@@ -1092,7 +1132,7 @@ class MainActivity : Activity() {
         }
         topBar.addView(TextView(this).apply {
             text = "Help"
-            textSize = 20f
+            textSize = T_DIALOG
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c(R.color.text))
         }, lp(w = 0, weight = 1f))
@@ -1135,7 +1175,7 @@ class MainActivity : Activity() {
             // Small-caps accent-blue header
             body.addView(TextView(this).apply {
                 text = sec.title
-                textSize = 12f
+                textSize = T_BADGE
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
@@ -1145,7 +1185,7 @@ class MainActivity : Activity() {
             if (sec.intro != null) {
                 body.addView(TextView(this).apply {
                     text = sec.intro
-                    textSize = 13.5f
+                    textSize = T_BODY
                     setTextColor(c(R.color.text2))
                     setLineSpacing(dp(2).toFloat(), 1.15f)
                 }, lp(top = 6))
@@ -1163,7 +1203,7 @@ class MainActivity : Activity() {
 
                 body.addView(TextView(this).apply {
                     text = sb
-                    textSize = 13.5f
+                    textSize = T_BODY
                     setLineSpacing(dp(2).toFloat(), 1.15f)
                 }, lp(top = 6))
             }
@@ -1237,7 +1277,7 @@ class MainActivity : Activity() {
         }
         headerRow.addView(TextView(this).apply {
             text = "File info"
-            textSize = 18f
+            textSize = T_DIALOG
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(c(R.color.text))
         }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1245,7 +1285,7 @@ class MainActivity : Activity() {
         if (!isDone) {
             headerRow.addView(TextView(this).apply {
                 text = "SOURCE"
-                textSize = 9.5f
+                textSize = T_PILL
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.05f
                 setTextColor(c(R.color.primary_text))
@@ -1258,7 +1298,7 @@ class MainActivity : Activity() {
         // Filename subtitle
         container.addView(TextView(this).apply {
             text = item.name
-            textSize = 12.5f
+            textSize = T_SUB
             setTextColor(c(R.color.text2))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1289,7 +1329,7 @@ class MainActivity : Activity() {
             }
             srcTabBtn = TextView(this).apply {
                 text = "Source"
-                textSize = 13f
+                textSize = T_BODY
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(7), dp(8), dp(7))
                 isClickable = true
@@ -1304,7 +1344,7 @@ class MainActivity : Activity() {
             }
             outTabBtn = TextView(this).apply {
                 text = "Output"
-                textSize = 13f
+                textSize = T_BODY
                 gravity = Gravity.CENTER
                 setPadding(dp(8), dp(7), dp(8), dp(7))
                 isClickable = true
@@ -1378,7 +1418,7 @@ class MainActivity : Activity() {
             )
             hdr.addView(TextView(this).apply {
                 text = title
-                textSize = 11f
+                textSize = T_BADGE
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
@@ -1396,12 +1436,12 @@ class MainActivity : Activity() {
             }
             row.addView(TextView(this).apply {
                 text = label
-                textSize = 12.5f
+                textSize = T_SUB
                 setTextColor(c(R.color.text2))
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 12))
             row.addView(TextView(this).apply {
                 text = formatTechLine(value)
-                styleTechText(this, sizeSp = 12f, singleLine = singleLineVal)
+                styleTechText(this, sizeSp = T_TECH, singleLine = singleLineVal)
                 setTextColor(c(R.color.text))
                 gravity = Gravity.END
                 if (!singleLineVal) {
@@ -1424,7 +1464,7 @@ class MainActivity : Activity() {
                     } else {
                         "Could not read source file metadata."
                     }
-                    textSize = 13.5f
+                    textSize = T_BODY
                     setTextColor(c(R.color.text2))
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 })
@@ -1445,7 +1485,7 @@ class MainActivity : Activity() {
             if (v == null) {
                 bodyBox.addView(TextView(this).apply {
                     text = "No video stream found"
-                    textSize = 12.5f
+                    textSize = T_SUB
                     setTextColor(c(R.color.text2))
                     setPadding(dp(2), dp(2), dp(2), dp(2))
                 })
@@ -1463,7 +1503,7 @@ class MainActivity : Activity() {
             if (info.audioStreams.isEmpty()) {
                 bodyBox.addView(TextView(this).apply {
                     text = "No audio streams"
-                    textSize = 12.5f
+                    textSize = T_SUB
                     setTextColor(c(R.color.text2))
                     setPadding(dp(2), dp(2), dp(2), dp(2))
                 })
@@ -1481,7 +1521,7 @@ class MainActivity : Activity() {
                     }
                     bodyBox.addView(TextView(this).apply {
                         text = trackTitle
-                        textSize = 12.5f
+                        textSize = T_BODY
                         typeface = Typeface.DEFAULT_BOLD
                         setTextColor(c(R.color.text))
                         maxLines = 2
@@ -1494,7 +1534,7 @@ class MainActivity : Activity() {
                     if (specLine.isNotEmpty()) {
                         bodyBox.addView(TextView(this).apply {
                             text = formatTechLine(specLine)
-                            styleTechText(this, sizeSp = 11.5f, singleLine = false)
+                            styleTechText(this, sizeSp = T_TECH, singleLine = false)
                             setTextColor(c(R.color.text2))
                             maxLines = 2
                         }, lp(top = 2))
@@ -1517,7 +1557,7 @@ class MainActivity : Activity() {
             }, lp(w = dp(22), h = dp(22), end = 10))
             box.addView(TextView(this).apply {
                 text = "Reading metadata…"
-                textSize = 13.5f
+                textSize = T_BODY
                 setTextColor(c(R.color.text2))
             }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
             bodyBox.addView(box, lp())
@@ -1596,7 +1636,7 @@ class MainActivity : Activity() {
             }
             row.addView(TextView(this).apply {
                 text = displayText
-                textSize = 14f
+                textSize = T_BODY
                 typeface = if (isSel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (opt.enabled) c(R.color.text) else c(R.color.text2))
                 alpha = if (opt.enabled) 1f else 0.42f
@@ -1670,7 +1710,7 @@ class MainActivity : Activity() {
             )
             hdr.addView(TextView(this).apply {
                 text = title
-                textSize = 11f
+                textSize = T_BADGE
                 typeface = Typeface.DEFAULT_BOLD
                 letterSpacing = 0.08f
                 fontFeatureSettings = "smcp"
@@ -1691,7 +1731,7 @@ class MainActivity : Activity() {
             }
             row.addView(TextView(this).apply {
                 text = label
-                textSize = 14f
+                textSize = T_BODY
                 setTextColor(c(R.color.text))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1700,7 +1740,7 @@ class MainActivity : Activity() {
             val fg = c(R.color.on_tonal)
             val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
             val valView = TextView(this).apply {
-                styleTechText(this, sizeSp = 12.5f, singleLine = true)
+                styleTechText(this, sizeSp = T_TECH, singleLine = true)
                 setTextColor(fg)
                 background = RippleDrawable(ripple, shape(c(R.color.tonal), 8), null)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -2009,7 +2049,7 @@ class MainActivity : Activity() {
         val (dialog, container) = createCardDialog("Before you start")
         val body = TextView(this).apply {
             text = message
-            textSize = 14f
+            textSize = T_BODY
             setTextColor(c(R.color.text2))
             setLineSpacing(dp(2).toFloat(), 1.15f)
         }
