@@ -67,7 +67,7 @@ object Help {
             intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Old phones often fail above 128 kbps."
         ),
         Section(
-            title = "AUDIO",
+            title = "AUDIO CODEC",
             items = listOf(
                 Item(
                     "AMR-NB",
@@ -75,15 +75,29 @@ object Help {
                 ),
                 Item(
                     "AAC-LC",
-                    "Better sound, good for music. Newer phones only. Many old phones will play the video with no sound."
+                    "Better sound quality, good for music and dialogue. Newer feature phones only. Many old phones will play the video with no sound."
+                )
+            )
+        ),
+        Section(
+            title = "AUDIO BITRATE",
+            intro = "How much data is used for each second of audio, in kilobits per second. Higher means clearer sound and larger files. AMR-NB uses 4.75 to 12.2 kbps (12.2 kbps gives the clearest voice and is the safest choice). AAC-LC uses 32 to 128 kbps; 64 kbps is a good balance for feature phones."
+        ),
+        Section(
+            title = "SAMPLE RATE",
+            intro = "How many times per second the audio is measured, in Hertz (Hz). Higher rates keep more high-frequency detail for cleaner music, while lower rates sound muffled like a phone call. AMR-NB is fixed at 8000 Hz. With AAC-LC you can pick 16000, 22050 or 44100 Hz — try 22050 Hz if an older phone rejects 44100 Hz."
+        ),
+        Section(
+            title = "CHANNELS",
+            intro = "How many separate audio streams are stored in the file.",
+            items = listOf(
+                Item(
+                    "Mono",
+                    "A single audio channel. Required by AMR-NB, produces smaller files, and matches the single speaker on most old phones."
                 ),
                 Item(
-                    "Audio bitrate",
-                    "Higher means clearer sound and larger files."
-                ),
-                Item(
-                    "Sample rate and channels",
-                    "Fixed by AMR-NB. With AAC-LC you can pick higher rates and stereo."
+                    "Stereo",
+                    "Separate left and right channels for headphones or dual-speaker phones. Available with AAC-LC only, and works best at 64 kbps or higher."
                 )
             )
         ),

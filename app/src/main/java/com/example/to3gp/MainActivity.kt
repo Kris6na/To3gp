@@ -282,8 +282,7 @@ class MainActivity : Activity() {
         topLine.addView(chevron, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
 
         val subView = TextView(this).apply {
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
+            styleTechText(this, sizeSp = 10.5f, singleLine = false)
             setTextColor(c(R.color.text2))
             alpha = 0.88f
             maxLines = 2
@@ -472,6 +471,21 @@ class MainActivity : Activity() {
 
     // ---------- look and feel helpers ----------
 
+    private val compactTechTypeface: Typeface by lazy {
+        Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    }
+
+    private fun styleTechText(tv: TextView, sizeSp: Float = 10.5f, singleLine: Boolean = true) {
+        tv.textSize = sizeSp
+        tv.typeface = compactTechTypeface
+        tv.fontFeatureSettings = "tnum"
+        tv.letterSpacing = -0.01f
+        if (singleLine) {
+            tv.maxLines = 1
+            tv.ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+
     private fun c(id: Int): Int = getColor(id)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -558,7 +572,7 @@ class MainActivity : Activity() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = shape(c(R.color.surface), 16, c(R.color.outline))
-            setPadding(dp(18), dp(18), dp(18), dp(14))
+            setPadding(dp(14), dp(18), dp(14), dp(14))
         }
         container.addView(TextView(this).apply {
             text = title
@@ -576,7 +590,7 @@ class MainActivity : Activity() {
 
     private fun showSizedDialog(dialog: Dialog) {
         dialog.show()
-        val maxW = minOf((resources.displayMetrics.widthPixels * 0.92f).toInt(), dp(420))
+        val maxW = minOf((resources.displayMetrics.widthPixels * 0.94f).toInt(), dp(440))
         dialog.window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -751,13 +765,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (techLine == null && descLine == null) Gravity.CENTER_VERTICAL else Gravity.TOP
             background = RippleDrawable(ripple, shape(selFill, 10), null)
-            setPadding(dp(8), dp(10), dp(10), dp(10))
+            setPadding(dp(6), dp(10), dp(8), dp(10))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
         }
         val rb = makeRadioButton(checked)
-        row.addView(rb, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 10))
+        row.addView(rb, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(TextView(this).apply {
@@ -769,8 +783,7 @@ class MainActivity : Activity() {
         if (techLine != null) {
             col.addView(TextView(this).apply {
                 text = techLine
-                textSize = 11f
-                typeface = Typeface.MONOSPACE
+                styleTechText(this, sizeSp = 10.5f, singleLine = true)
                 setTextColor(c(R.color.text2))
                 alpha = 0.85f
             }, lp(top = 2))
@@ -1134,8 +1147,7 @@ class MainActivity : Activity() {
             val fg = c(R.color.on_tonal)
             val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
             val valView = TextView(this).apply {
-                textSize = 13f
-                typeface = Typeface.MONOSPACE
+                styleTechText(this, sizeSp = 12.5f, singleLine = true)
                 setTextColor(fg)
                 background = RippleDrawable(ripple, shape(c(R.color.tonal), 8), null)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
