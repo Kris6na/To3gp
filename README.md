@@ -37,6 +37,10 @@ video bitrate (64–384 kbps), audio codec (AMR-NB or AAC-LC), audio bitrate, sa
 channels. Options unsupported by the selected codec are grayed out and auto-snap to valid values.
 H.264 and AMR-WB are not included in the bundled ffmpeg.
 
+**File size limits:** videos **300 MB+** are labeled **Large** (with a heads-up before starting).
+Videos **500 MB+** are labeled **Too large** and skipped automatically to avoid unnecessary load
+on Android devices. Tap **Info** on any queued video to inspect its source or converted 3GP metadata.
+
 **Per-video settings:** every waiting video has a **Config** button. There you can pick its
 audio track (for example Japanese or English, when the file has several) and give it its own
 custom encoding settings. Videos you don't change follow the main Quality preset;
