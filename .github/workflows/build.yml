@@ -116,40 +116,45 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "To 3GP v${APP_VERSION}" --generate-notes
 
-      - name: Clean up old releases, tags, and workflow runs (keep last 3)
+      - name: Clean up (keep 3 releases, tags, runs)
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          echo "=== Cleaning up old releases (keeping last 3) ==="
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq 'sort_by(.created_at) | reverse | .[3:][] | [.id, .tag_name] | @tsv' |
-          while IFS=$'\t' read -r rel_id tag_name; do
-            [ -n "$rel_id" ] || continue
-            echo "Deleting old release id=$rel_id (tag=$tag_name)..."
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${rel_id}" || true
+          set -o pipefail
+
+          echo "=== Releases: keep latest 3 ==="
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq '.[] | [(.published_at // .created_at), .id, .tag_name] | @tsv' |
+            sort -r | tail -n +4 |
+          while IFS=$'\t' read -r _ rel_id tag_name; do
+            echo "Deleting release $tag_name..."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${rel_id}" ||
+              echo "::warning::Could not delete release $tag_name"
           done
 
-          echo "=== Cleaning up old tags (keeping last 3) ==="
-          git fetch --tags --force --prune-tags
-          git for-each-ref \
-            --sort=-version:refname \
-            --sort=-creatordate \
-            --format='%(refname:short)' \
-            refs/tags |
-            tail -n +4 |
+          echo "=== Tags: keep latest 3 ==="
+          git fetch --tags --force --prune --prune-tags
+          git tag --sort=-version:refname | tail -n +4 |
           while IFS= read -r tag; do
-            [ -n "$tag" ] || continue
-            echo "Deleting old tag $tag..."
-            git push origin ":refs/tags/${tag}" || true
+            echo "Deleting tag $tag..."
+            git push origin ":refs/tags/${tag}" ||
+              echo "::warning::Could not delete tag $tag"
           done
 
-          echo "=== Cleaning up old workflow runs (keeping last 3) ==="
-          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" \
-            --jq --arg cur "$GITHUB_RUN_ID" \
-            '.workflow_runs | sort_by(.created_at) | reverse | .[3:][] | select((.id | tostring) != $cur) | .id' |
+          echo "=== Build runs: keep current + 2 previous ==="
+          wf="${GITHUB_WORKFLOW_REF%%@*}"
+          wf="${wf##*/}"
+          ids=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/${wf}/runs?per_page=100" \
+            --jq '.workflow_runs[]
+                  | select(.status == "completed")
+                  | select((.id | tostring) != env.GITHUB_RUN_ID)
+                  | .id')
+
+          printf '%s\n' "$ids" | tail -n +3 |
           while IFS= read -r run_id; do
             [ -n "$run_id" ] || continue
-            echo "Deleting old workflow run id=$run_id..."
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" || true
+            echo "Deleting run $run_id..."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" ||
+              echo "::warning::Could not delete run $run_id"
           done
