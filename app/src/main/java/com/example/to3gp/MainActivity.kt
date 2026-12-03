@@ -1,0 +1,1512 @@
+package com.example.to3gp
+
+import android.Manifest
+import android.app.Activity
+import android.app.Dialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowInsets
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.example.to3gp.ConvertManager.Item
+
+class MainActivity : Activity() {
+
+    private lateinit var addBtn: Button
+    private lateinit var startBtn: Button
+    private lateinit var clearBtn: Button
+    private lateinit var permBtn: Button
+
+    private lateinit var presetRow: LinearLayout
+    private lateinit var presetValueView: TextView
+    private lateinit var presetSubView: TextView
+
+    private lateinit var modeRow: LinearLayout
+    private lateinit var modeValueView: TextView
+    private lateinit var modeSubView: TextView
+
+    private lateinit var summaryView: TextView
+    private lateinit var queueList: LinearLayout
+    private lateinit var logView: TextView
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val rows = HashMap<Item, Pair<ProgressBar, TextView>>()
+    private val openDialogs = mutableListOf<Dialog>()
+
+    private val listener = object : ConvertManager.Listener {
+        override fun onQueueChanged() { handler.post { refreshAll() } }
+        override fun onProgress(item: Item) { handler.post { updateRow(item) } }
+        override fun onLog(text: String) { handler.post { logView.text = text } }
+    }
+
+    private fun prefs() = getSharedPreferences("prefs", MODE_PRIVATE)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val pad = dp(16)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, dp(16), pad, pad)
+        }
+        applySystemBarPadding(root, baseLeft = pad, baseTop = dp(12), baseRight = pad, baseBottom = pad)
+
+        addBtn = Button(this).apply {
+            text = "Add videos"
+            setOnClickListener {
+                startActivityForResult(
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "video/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }, 1
+                )
+            }
+        }
+        startBtn = Button(this).apply {
+            text = "Start queue"
+            setOnClickListener { onStartStop() }
+        }
+        clearBtn = Button(this).apply {
+            text = "Clear queue"
+            setOnClickListener {
+                ConvertManager.queue.forEach { it.closeFd() }
+                ConvertManager.queue.clear()
+                ConvertManager.log("")
+                refreshAll()
+            }
+        }
+        permBtn = Button(this).apply {
+            text = "Grant all-files access"
+            setOnClickListener { requestAllFilesAccess() }
+        }
+        summaryView = TextView(this).apply { textSize = 12f; setTextColor(c(R.color.text2)) }
+        queueList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        logView = TextView(this).apply {
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(c(R.color.text2))
+            background = shape(c(R.color.surface), 12, c(R.color.outline))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        // ---- header: title and help button ----
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(TextView(this).apply {
+            text = "To 3GP"
+            textSize = 24f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+        })
+        titles.addView(TextView(this).apply {
+            text = "Videos for old phones"
+            textSize = 12f
+            setTextColor(c(R.color.text2))
+        })
+        header.addView(titles, lp(w = 0, weight = 1f))
+        val helpBtn = Button(this).apply {
+            text = "?"
+            textSize = 16f
+            contentDescription = "Help"
+            setOnClickListener { showHelp() }
+        }
+        styleButton(helpBtn, 1)
+        helpBtn.minWidth = dp(44)
+        helpBtn.minimumWidth = dp(44)
+        helpBtn.setPadding(0, 0, 0, 0)
+        header.addView(helpBtn, lp(w = dp(44)))
+        root.addView(header)
+
+        // ---- main actions ----
+        styleButton(addBtn, 1)
+        styleButton(startBtn, 0)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(addBtn, lp(w = 0, weight = 1f, end = 8))
+        actions.addView(startBtn, lp(w = 0, weight = 1f))
+        root.addView(actions, lp(top = 16))
+
+        // ---- settings card: Quality preset & Processing mode rows ----
+        val settings = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(c(R.color.surface), 14, c(R.color.outline))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val pRow = buildSettingRow("Quality preset") { showPresetDialog() }
+        presetRow = pRow.first
+        presetValueView = pRow.second
+        presetSubView = pRow.third
+
+        val mRow = buildSettingRow("Processing mode") { showProcessingModeDialog() }
+        modeRow = mRow.first
+        modeValueView = mRow.second
+        modeSubView = mRow.third
+
+        settings.addView(presetRow, lp())
+        settings.addView(modeRow, lp(top = 8))
+        root.addView(settings, lp(top = 12))
+
+        styleButton(permBtn, 1)
+        root.addView(permBtn, lp(top = 12))
+
+        // ---- summary line with Clear queue ----
+        styleButton(clearBtn, 2)
+        val sumRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        sumRow.addView(summaryView, lp(w = 0, weight = 1f))
+        sumRow.addView(clearBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(sumRow, lp(top = 12))
+
+        root.addView(
+            ScrollView(this).apply { addView(queueList) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+        root.addView(logView, lp(top = 8))
+        setContentView(root)
+        updateModeRow()
+        updatePresetRow()
+        if (savedInstanceState == null) handleShare(intent)
+
+        // Ask for "All files access" on first launch (Android 11+, incl. Android 16)
+        if (savedInstanceState == null && Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) {
+            requestAllFilesAccess()
+        }
+    }
+
+    private fun applySystemBarPadding(
+        view: View,
+        baseLeft: Int = 0,
+        baseTop: Int = 0,
+        baseRight: Int = 0,
+        baseBottom: Int = 0
+    ) {
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                v.setPadding(
+                    baseLeft + bars.left,
+                    baseTop + bars.top,
+                    baseRight + bars.right,
+                    baseBottom + bars.bottom
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(
+                    baseLeft + insets.systemWindowInsetLeft,
+                    baseTop + insets.systemWindowInsetTop,
+                    baseRight + insets.systemWindowInsetRight,
+                    baseBottom + insets.systemWindowInsetBottom
+                )
+            }
+            insets
+        }
+    }
+
+    private fun trackDialog(dialog: Dialog) {
+        openDialogs.add(dialog)
+        dialog.setOnDismissListener { openDialogs.remove(dialog) }
+    }
+
+    private fun buildSettingRow(
+        label: String,
+        onClick: () -> Unit
+    ): Triple<LinearLayout, TextView, TextView> {
+        val fg = c(R.color.on_tonal)
+        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = RippleDrawable(ripple, shape(c(R.color.tonal), 12), null)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val topLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val labelView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(c(R.color.text2))
+        }
+        val valueView = TextView(this).apply {
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(fg)
+        }
+        val chevron = TextView(this).apply {
+            text = "›"
+            textSize = 18f
+            setTextColor(c(R.color.text2))
+        }
+        topLine.addView(labelView, lp(w = 0, weight = 1f))
+        topLine.addView(valueView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        topLine.addView(chevron, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 6))
+
+        val subView = TextView(this).apply {
+            styleTechText(this, sizeSp = 11.5f, singleLine = false)
+            setTextColor(c(R.color.text2))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        row.addView(topLine, lp())
+        row.addView(subView, lp(top = 3))
+        return Triple(row, valueView, subView)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        ConvertManager.listener = listener
+        logView.text = ConvertManager.logText
+        refreshAll()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (ConvertManager.listener === listener) ConvertManager.listener = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        permBtn.visibility =
+            if (Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) View.VISIBLE else View.GONE
+    }
+
+    override fun onDestroy() {
+        openDialogs.toList().forEach { d ->
+            try { if (d.isShowing) d.dismiss() } catch (_: Exception) { }
+        }
+        openDialogs.clear()
+        super.onDestroy()
+    }
+
+    // ---------- permissions ----------
+
+    private fun hasAllFiles(): Boolean =
+        Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < 30) return
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    // ---------- adding videos ----------
+
+    @Deprecated("Simple picker flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 1 || resultCode != RESULT_OK || data == null) return
+
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+
+        addUris(uris, false)
+    }
+
+    /** Adds videos to the queue. For shared videos we keep the file open so access can't expire. */
+    private fun addUris(uris: List<Uri>, shared: Boolean): Int {
+        val added = mutableListOf<Item>()
+        for (uri in uris) {
+            if (ConvertManager.queue.any { it.uri == uri }) continue
+            val item = Item(uri, displayName(uri))
+            if (shared) {
+                try { item.pfd = contentResolver.openFileDescriptor(uri, "r") } catch (e: Exception) { }
+            }
+            ConvertManager.queue.add(item)
+            added.add(item)
+        }
+        refreshAll()
+
+        // Read size, duration and path in the background, then refresh
+        Thread {
+            added.forEach { ConvertManager.loadInfo(this, it) }
+            handler.post { refreshAll() }
+        }.start()
+        return added.size
+    }
+
+    /** Handles "Share" from Gallery, WhatsApp, file managers, etc. */
+    @Suppress("DEPRECATION")
+    private fun handleShare(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action ?: return
+        val uris = ArrayList<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.add(it) }
+        } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris.addAll(it) }
+        } else return
+        if (uris.isEmpty()) {
+            intent.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        }
+        intent.action = null   // don't re-add after rotation
+        if (uris.isEmpty()) return
+        val n = addUris(uris, true)
+        Toast.makeText(this, "Added $n video(s) to the queue", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun displayName(uri: Uri): String {
+        var name = "video"
+        try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (i >= 0) name = c.getString(i).substringBeforeLast('.')
+                }
+            }
+        } catch (e: Exception) { }
+        return name
+    }
+
+    // ---------- UI ----------
+
+    private fun updateModeRow() {
+        val m = ProcessingModes.current(this)
+        modeValueView.text = m.name
+        modeSubView.text = formatTechLine(m.techLine())
+    }
+
+    private fun updatePresetRow() {
+        val pr = Presets.current(this)
+        presetValueView.text = pr.name
+        presetSubView.text = formatTechLine(pr.techLine())
+    }
+
+    private fun bpsOf(item: Item): Int = (item.own ?: Presets.current(this)).totalBps
+
+    private fun freeBytes(): Long = try {
+        StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+    } catch (e: Exception) { 0L }
+
+    private fun pending(): List<Item> =
+        ConvertManager.queue.filter { it.status in listOf("waiting", "failed", "stopped") }
+
+    private fun refreshAll() {
+        val r = ConvertManager.running
+        setViewEnabled(clearBtn, !r)
+        setViewEnabled(presetRow, !r)
+        setViewEnabled(modeRow, !r)
+        startBtn.text = if (r) "Stop all" else "Start queue"
+        styleButton(startBtn, if (r) 3 else 0)
+        renderQueue()
+        updateSummary()
+    }
+
+    private fun updateSummary() {
+        val todo = pending()
+        summaryView.text = if (todo.isEmpty()) {
+            "Free space: ${ConvertManager.fmtSize(freeBytes())}"
+        } else {
+            val est = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
+            "${todo.size} to convert, estimated output ~${ConvertManager.fmtSize(est)}, " +
+                    "free space ${ConvertManager.fmtSize(freeBytes())}"
+        }
+    }
+
+    private fun updateRow(item: Item) {
+        rows[item]?.let { (bar, pct) ->
+            bar.progress = item.progress
+            pct.text = "${item.progress}%"
+        }
+    }
+
+    // ---------- look and feel helpers ----------
+
+    private val compactTechTypeface: Typeface by lazy {
+        Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    }
+
+    private fun styleTechText(tv: TextView, sizeSp: Float = 11.5f, singleLine: Boolean = true) {
+        tv.textSize = sizeSp
+        tv.typeface = compactTechTypeface
+        tv.fontFeatureSettings = "tnum"
+        tv.letterSpacing = 0f
+        if (singleLine) {
+            tv.maxLines = 1
+            tv.ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+
+    /** Renders a technical spec line with subtly dimmed middle-dot separators. */
+    private fun formatTechLine(raw: String): CharSequence {
+        val sb = SpannableStringBuilder(raw)
+        val dimDot = (c(R.color.text2) and 0x00FFFFFF) or 0x73000000
+        var i = raw.indexOf('·')
+        while (i >= 0) {
+            sb.setSpan(ForegroundColorSpan(dimDot), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = raw.indexOf('·', i + 1)
+        }
+        return sb
+    }
+
+    private fun c(id: Int): Int = getColor(id)
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun shape(fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (stroke != null) setStroke(dp(1), stroke)
+        }
+
+    private fun lp(
+        w: Int = LinearLayout.LayoutParams.MATCH_PARENT,
+        h: Int = LinearLayout.LayoutParams.WRAP_CONTENT,
+        weight: Float = 0f,
+        top: Int = 0,
+        bottom: Int = 0,
+        start: Int = 0,
+        end: Int = 0
+    ): LinearLayout.LayoutParams {
+        val p = LinearLayout.LayoutParams(w, h, weight)
+        p.topMargin = dp(top)
+        p.bottomMargin = dp(bottom)
+        p.marginStart = dp(start)
+        p.marginEnd = dp(end)
+        return p
+    }
+
+    /** kind: 0 = main (filled), 1 = soft, 2 = text only, 3 = stop (red). */
+    private fun styleButton(b: Button, kind: Int) {
+        val fill = when (kind) {
+            0 -> c(R.color.primary)
+            1 -> c(R.color.tonal)
+            3 -> c(R.color.error)
+            else -> Color.TRANSPARENT
+        }
+        val fg = when (kind) {
+            0 -> c(R.color.on_primary)
+            1 -> c(R.color.on_tonal)
+            3 -> Color.WHITE
+            else -> c(R.color.primary_text)
+        }
+        b.setTextColor(fg)
+        b.isAllCaps = false
+        b.stateListAnimator = null
+        b.minHeight = dp(44)
+        b.minimumHeight = dp(44)
+        b.setPadding(dp(16), 0, dp(16), 0)
+        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+        b.background = RippleDrawable(ripple, shape(fill, 12), null)
+    }
+
+    private fun setViewEnabled(v: View, enabled: Boolean) {
+        v.isEnabled = enabled
+        v.isClickable = enabled
+        v.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun makeDivider(alphaVal: Float = 0.65f): View = View(this).apply {
+        setBackgroundColor(c(R.color.outline))
+        alpha = alphaVal
+    }
+
+    private fun makeRadioButton(checked: Boolean, enabled: Boolean = true): RadioButton =
+        RadioButton(this).apply {
+            isChecked = checked
+            isEnabled = enabled
+            isClickable = false
+            isFocusable = false
+            buttonTintList = ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_checked),
+                    intArrayOf()
+                ),
+                intArrayOf(c(R.color.primary), c(R.color.text2))
+            )
+            if (!enabled) alpha = 0.4f
+        }
+
+    /** Creates a themed modal card dialog matching the current app style. */
+    private fun createCardDialog(title: String): Pair<Dialog, LinearLayout> {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = shape(c(R.color.surface), 16, c(R.color.outline))
+            setPadding(dp(14), dp(18), dp(14), dp(14))
+        }
+        container.addView(TextView(this).apply {
+            text = title
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }, lp(bottom = 12, start = 6, end = 6))
+        dialog.setContentView(container)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        trackDialog(dialog)
+        return dialog to container
+    }
+
+    private fun showSizedDialog(dialog: Dialog) {
+        dialog.show()
+        val maxW = minOf((resources.displayMetrics.widthPixels * 0.94f).toInt(), dp(440))
+        dialog.window?.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun statusColor(status: String): Int = when (status) {
+        "converting" -> c(R.color.primary_text)
+        "done" -> c(R.color.success)
+        "failed" -> c(R.color.error)
+        "stopped" -> c(R.color.warn)
+        else -> c(R.color.text2)
+    }
+
+    private fun statusText(status: String): String = status.replaceFirstChar { it.uppercase() }
+
+    private fun renderQueue() {
+        queueList.removeAllViews()
+        rows.clear()
+        val queue = ConvertManager.queue
+        if (queue.isEmpty()) {
+            queueList.addView(TextView(this).apply {
+                text = "Queue is empty.\nTap \"Add videos\" to begin."
+                gravity = Gravity.CENTER
+                textSize = 14f
+                setTextColor(c(R.color.text2))
+                setPadding(0, dp(32), 0, dp(32))
+            })
+            return
+        }
+        val running = ConvertManager.running
+
+        queue.forEachIndexed { i, item ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = shape(c(R.color.surface), 14, c(R.color.outline))
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            }
+
+            // name, status chip and Stop / Skip / Remove
+            val title = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            title.addView(TextView(this).apply {
+                text = "${i + 1}. ${item.name}"
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(c(R.color.text))
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }, lp(w = 0, weight = 1f))
+            val col = statusColor(item.status)
+            title.addView(TextView(this).apply {
+                text = statusText(item.status)
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(col)
+                background = shape((col and 0x00FFFFFF) or 0x26000000, 10)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+            val label = when {
+                item.status == "converting" -> "Stop"
+                running && item.status == "waiting" -> "Skip"
+                !running -> "Remove"
+                else -> null
+            }
+            if (label != null) {
+                val actionBtn = Button(this).apply {
+                    text = label
+                    textSize = 12f
+                    setOnClickListener { onItemButton(item) }
+                }
+                styleButton(actionBtn, 1)
+                actionBtn.minHeight = dp(32)
+                actionBtn.minimumHeight = dp(32)
+                actionBtn.minWidth = 0
+                actionBtn.minimumWidth = 0
+                actionBtn.setPadding(dp(12), 0, dp(12), 0)
+                title.addView(actionBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+            }
+            card.addView(title)
+
+            // size / duration / estimate line
+            val info = mutableListOf<String>()
+            if (item.sizeBytes > 0) info.add(ConvertManager.fmtSize(item.sizeBytes))
+            if (item.durationMs > 0) info.add(ConvertManager.fmtDuration(item.durationMs))
+            val est = ConvertManager.estimateOutputBytes(item.durationMs, bpsOf(item))
+            if (est > 0) info.add("-> ~" + ConvertManager.fmtSize(est))
+            if (ConvertManager.isLarge(item)) info.add("(large file)")
+            if (info.isNotEmpty()) {
+                card.addView(TextView(this).apply {
+                    text = info.joinToString("  ")
+                    textSize = 12f
+                    setTextColor(c(R.color.text2))
+                }, lp(top = 2))
+            }
+
+            // settings of this video and the Config button
+            if (item.status != "converting" && item.status != "done") {
+                val cfg = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                cfg.addView(
+                    TextView(this).apply {
+                        text = settingsSummary(item)
+                        textSize = 12f
+                        setTextColor(c(R.color.text2))
+                    },
+                    lp(w = 0, weight = 1f)
+                )
+                val cfgBtn = Button(this).apply {
+                    text = "Config"
+                    textSize = 12f
+                    setOnClickListener { showCustomDialog(item) }
+                }
+                styleButton(cfgBtn, 2)
+                cfgBtn.minHeight = dp(32)
+                cfgBtn.minimumHeight = dp(32)
+                cfgBtn.minWidth = 0
+                cfgBtn.minimumWidth = 0
+                cfgBtn.setPadding(dp(12), 0, dp(12), 0)
+                cfg.addView(cfgBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+                card.addView(cfg, lp(top = 4))
+            }
+
+            // progress
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = item.progress
+                val tint = if (item.status == "done") c(R.color.success) else c(R.color.primary)
+                progressTintList = ColorStateList.valueOf(tint)
+                progressBackgroundTintList = ColorStateList.valueOf(c(R.color.outline))
+            }
+            val pct = TextView(this).apply {
+                text = "${item.progress}%"
+                textSize = 12f
+                setTextColor(c(R.color.text2))
+                minWidth = dp(44)
+                gravity = Gravity.END
+            }
+            line.addView(bar, lp(w = 0, weight = 1f))
+            line.addView(pct, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            card.addView(line, lp(top = 6))
+            rows[item] = Pair(bar, pct)
+
+            if (item.status == "failed" && item.error != null) {
+                card.addView(TextView(this).apply {
+                    text = item.error
+                    textSize = 12f
+                    setTextColor(c(R.color.error))
+                }, lp(top = 4))
+            }
+            queueList.addView(card, lp(top = 10))
+        }
+    }
+
+    // ---------- Quality preset & Processing mode popups ----------
+
+    private fun buildPopupOptionRow(
+        title: String,
+        isDefault: Boolean,
+        techLine: String?,
+        descLine: String?,
+        checked: Boolean,
+        onClick: () -> Unit
+    ): LinearLayout {
+        val selFill = if (checked) ((c(R.color.primary) and 0x00FFFFFF) or 0x1F000000) else Color.TRANSPARENT
+        val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x33000000)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = RippleDrawable(ripple, shape(selFill, 10), null)
+            setPadding(dp(6), dp(11), dp(8), dp(11))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val rb = makeRadioButton(checked)
+        row.addView(rb, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
+
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+        }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        if (isDefault) {
+            titleRow.addView(TextView(this).apply {
+                text = "DEFAULT"
+                textSize = 9.5f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.05f
+                setTextColor(c(R.color.primary_text))
+                background = shape(c(R.color.tonal), 6)
+                setPadding(dp(6), dp(2), dp(6), dp(2))
+            }, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, start = 8))
+        }
+        col.addView(titleRow)
+
+        if (techLine != null) {
+            col.addView(TextView(this).apply {
+                text = formatTechLine(techLine)
+                styleTechText(this, sizeSp = 11.5f, singleLine = true)
+                setTextColor(c(R.color.text2))
+            }, lp(top = 2))
+        }
+        if (descLine != null) {
+            col.addView(TextView(this).apply {
+                text = descLine
+                textSize = 13f
+                setTextColor(c(R.color.text))
+                alpha = 0.78f
+            }, lp(top = 4))
+        }
+        row.addView(col, lp(w = 0, weight = 1f))
+        return row
+    }
+
+    private fun showPresetDialog() {
+        val cur = Presets.current(this)
+        val (dialog, container) = createCardDialog("Quality preset")
+
+        val selIdx = if (cur.id == "custom") Presets.all.size else Presets.all.indexOfFirst { it.id == cur.id }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Presets.all.forEachIndexed { idx, preset ->
+            if (idx > 0 && idx != selIdx && idx - 1 != selIdx) {
+                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+            }
+            list.addView(
+                buildPopupOptionRow(
+                    title = preset.name,
+                    isDefault = preset.isDefault,
+                    techLine = preset.techLine(),
+                    descLine = preset.desc,
+                    checked = (idx == selIdx)
+                ) {
+                    prefs().edit().putString("preset", preset.id).apply()
+                    updatePresetRow()
+                    refreshAll()
+                    dialog.dismiss()
+                }
+            )
+        }
+        val customIdx = Presets.all.size
+        if (customIdx != selIdx && customIdx - 1 != selIdx) {
+            list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+        }
+        list.addView(
+            buildPopupOptionRow(
+                title = "Custom settings...",
+                isDefault = false,
+                techLine = null,
+                descLine = null,
+                checked = (cur.id == "custom")
+            ) {
+                dialog.dismiss()
+                showCustomDialog(null)
+            }
+        )
+
+        val scroll = ScrollView(this).apply { addView(list) }
+        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val cancelBtn = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(cancelBtn, 2)
+        footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(footer, lp(top = 10))
+
+        showSizedDialog(dialog)
+    }
+
+    private fun showProcessingModeDialog() {
+        val cur = ProcessingModes.current(this)
+        val (dialog, container) = createCardDialog("Processing mode")
+
+        val selIdx = ProcessingModes.all.indexOfFirst { it.id == cur.id }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ProcessingModes.all.forEachIndexed { idx, mode ->
+            if (idx > 0 && idx != selIdx && idx - 1 != selIdx) {
+                list.addView(makeDivider(0.45f), lp(h = dp(1), top = 2, bottom = 2, start = 6, end = 6))
+            }
+            list.addView(
+                buildPopupOptionRow(
+                    title = mode.name,
+                    isDefault = mode.isDefault,
+                    techLine = mode.techLine(),
+                    descLine = mode.desc,
+                    checked = (idx == selIdx)
+                ) {
+                    prefs().edit().putString("cpu_mode", mode.id).apply()
+                    updateModeRow()
+                    dialog.dismiss()
+                }
+            )
+        }
+
+        val scroll = ScrollView(this).apply { addView(list) }
+        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val cancelBtn = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(cancelBtn, 2)
+        footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(footer, lp(top = 10))
+
+        showSizedDialog(dialog)
+    }
+
+    // ---------- Help full-screen dialog ----------
+
+    private fun showHelp() {
+        val dialog = Dialog(this, R.style.AppTheme)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        trackDialog(dialog)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(c(R.color.bg))
+        }
+        applySystemBarPadding(root)
+
+        // Pinned top bar: "Help" + close button
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(14), dp(12), dp(12))
+        }
+        topBar.addView(TextView(this).apply {
+            text = "Help"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(c(R.color.text))
+        }, lp(w = 0, weight = 1f))
+        val topClose = Button(this).apply {
+            text = "✕"
+            textSize = 16f
+            contentDescription = "Close"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(topClose, 2)
+        topClose.minWidth = dp(44)
+        topClose.minimumWidth = dp(44)
+        topClose.setPadding(0, 0, 0, 0)
+        topBar.addView(topClose, lp(w = dp(44)))
+        root.addView(topBar, lp())
+        root.addView(makeDivider(0.8f), lp(h = dp(1)))
+
+        // Scrollable sections body
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(20))
+        }
+
+        Help.sections.forEachIndexed { idx, sec ->
+            if (idx > 0) {
+                content.addView(makeDivider(0.55f), lp(h = dp(1), top = 16, bottom = 16))
+            }
+
+            // Section with 3dp vertical accent bar on the left
+            val secRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            val bar = View(this).apply {
+                background = shape(c(R.color.primary), 2)
+            }
+            secRow.addView(bar, lp(w = dp(3), h = LinearLayout.LayoutParams.MATCH_PARENT, end = 12))
+
+            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+            // Small-caps accent-blue header
+            body.addView(TextView(this).apply {
+                text = sec.title
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.08f
+                fontFeatureSettings = "smcp"
+                setTextColor(c(R.color.primary_text))
+            })
+
+            if (sec.intro != null) {
+                body.addView(TextView(this).apply {
+                    text = sec.intro
+                    textSize = 13.5f
+                    setTextColor(c(R.color.text2))
+                    setLineSpacing(dp(2).toFloat(), 1.15f)
+                }, lp(top = 6))
+            }
+
+            sec.items.forEach { item ->
+                val sb = SpannableStringBuilder()
+                val prefix = "${item.name}: "
+                sb.append(prefix)
+                sb.setSpan(StyleSpan(Typeface.BOLD), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(c(R.color.text)), 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val descStart = sb.length
+                sb.append(item.desc)
+                sb.setSpan(ForegroundColorSpan(c(R.color.text2)), descStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+
+                body.addView(TextView(this).apply {
+                    text = sb
+                    textSize = 13.5f
+                    setLineSpacing(dp(2).toFloat(), 1.15f)
+                }, lp(top = 6))
+            }
+
+            secRow.addView(body, lp(w = 0, weight = 1f))
+            content.addView(secRow, lp())
+        }
+
+        val scroll = ScrollView(this).apply { addView(content) }
+        root.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = 0, weight = 1f))
+
+        // Pinned bottom bar with [Close]
+        root.addView(makeDivider(0.8f), lp(h = dp(1)))
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(dp(18), dp(12), dp(18), dp(14))
+        }
+        val closeBtn = Button(this).apply {
+            text = "Close"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(closeBtn, 1)
+        bottomBar.addView(closeBtn, lp(w = LinearLayout.LayoutParams.MATCH_PARENT))
+        root.addView(bottomBar, lp())
+
+        dialog.setContentView(root)
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+    }
+
+    // ---------- Custom settings & per-video Config ----------
+
+    private fun settingsSummary(item: Item): String {
+        val ov = item.own
+        var s = if (ov != null) "Own settings: " + ov.shortSummary() else "Default settings"
+        if (item.audioInfo.size > 1) {
+            val sel = item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
+            s += "\nAudio: " + item.audioInfo[sel]
+        }
+        return s
+    }
+
+    private data class OptionChoice(
+        val label: String,
+        val enabled: Boolean = true,
+        val disabledReason: String? = null
+    )
+
+    private fun showOptionPicker(
+        title: String,
+        options: List<OptionChoice>,
+        selectedIndex: Int,
+        onPick: (Int) -> Unit
+    ) {
+        val (dialog, container) = createCardDialog(title)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        options.forEachIndexed { idx, opt ->
+            if (idx > 0 && idx != selectedIndex && idx - 1 != selectedIndex) list.addView(makeDivider(0.4f), lp(h = dp(1), top = 1, bottom = 1, start = 6, end = 6))
+            val isSel = (idx == selectedIndex) && opt.enabled
+            val selFill = if (isSel) ((c(R.color.primary) and 0x00FFFFFF) or 0x1F000000) else Color.TRANSPARENT
+            val ripple = ColorStateList.valueOf((c(R.color.primary) and 0x00FFFFFF) or 0x33000000)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (opt.enabled) RippleDrawable(ripple, shape(selFill, 8), null) else null
+                setPadding(dp(6), dp(9), dp(10), dp(9))
+                isEnabled = opt.enabled
+                isClickable = opt.enabled
+                isFocusable = opt.enabled
+                if (opt.enabled) {
+                    setOnClickListener {
+                        dialog.dismiss()
+                        onPick(idx)
+                    }
+                }
+            }
+            row.addView(makeRadioButton(isSel, opt.enabled), lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 10))
+            val displayText = if (!opt.enabled && opt.disabledReason != null) {
+                "${opt.label} (${opt.disabledReason})"
+            } else {
+                opt.label
+            }
+            row.addView(TextView(this).apply {
+                text = displayText
+                textSize = 14f
+                typeface = if (isSel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (opt.enabled) c(R.color.text) else c(R.color.text2))
+                alpha = if (opt.enabled) 1f else 0.42f
+            }, lp(w = 0, weight = 1f))
+            list.addView(row)
+        }
+
+        val scroll = ScrollView(this).apply { addView(list) }
+        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val cancelBtn = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(cancelBtn, 2)
+        footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(footer, lp(top = 8))
+
+        showSizedDialog(dialog)
+    }
+
+    /** Custom settings screen (item == null) or per-video settings (item != null). */
+    private fun showCustomDialog(item: Item? = null) {
+        val p = prefs()
+        val cur = if (item != null) (item.own ?: Presets.current(this)) else Presets.custom(this)
+
+        var vCodec = if (cur.codec == "mpeg4") "mpeg4" else "h263"
+        val initAllowedSizes = if (vCodec == "h263") Presets.h263Sizes else Presets.sizeOpts
+        var size = Presets.nearestSize("${cur.w}x${cur.h}", initAllowedSizes)
+        var fps = Presets.nearestInt(cur.fps, Presets.fpsOpts)
+        var vkbps = Presets.nearestInt(cur.vBps / 1000, Presets.vBrOpts)
+
+        var aCodec = if (cur.aCodec == "aac") "aac" else "amr"
+        val initAbrRaw = cur.aBitrate.removeSuffix("k")
+        var abr = Presets.nearestAudioBitrate(initAbrRaw, Presets.audioBitrateOptions(aCodec))
+        var sampleRate = Presets.nearestInt(cur.aSampleRate, Presets.sampleRateOptions(aCodec))
+        var channels = if (aCodec == "aac" && cur.aChannels == 2) 2 else 1
+        var audioTrack = if (item != null && item.audioInfo.isNotEmpty()) {
+            item.audioTrack.coerceIn(0, item.audioInfo.size - 1)
+        } else 0
+
+        val (dialog, container) = createCardDialog(
+            if (item != null) "Settings: ${item.name}" else "Custom settings"
+        )
+
+        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var rowCount = 0
+
+        fun addTwoColRow(label: String, onClick: () -> Unit): TextView {
+            if (rowCount > 0) {
+                rowsBox.addView(makeDivider(0.45f), lp(h = dp(1)))
+            }
+            rowCount++
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(c(R.color.text))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }, lp(w = 0, weight = 1f, end = 10))
+
+            val fg = c(R.color.on_tonal)
+            val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x33000000)
+            val valView = TextView(this).apply {
+                styleTechText(this, sizeSp = 12.5f, singleLine = true)
+                setTextColor(fg)
+                background = RippleDrawable(ripple, shape(c(R.color.tonal), 8), null)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+            row.addView(valView, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            rowsBox.addView(row, lp())
+            return valView
+        }
+
+        var refreshValues: () -> Unit = {}
+
+        val trackVal: TextView? = if (item != null && item.audioInfo.size > 1) {
+            addTwoColRow("Audio track") {
+                val choices = item.audioInfo.map { OptionChoice(it) }
+                showOptionPicker("Audio track", choices, audioTrack) { idx ->
+                    audioTrack = idx
+                    refreshValues()
+                }
+            }
+        } else null
+
+        val vCodecVal = addTwoColRow("Video codec") {
+            val choices = Presets.vCodecOpts.map { OptionChoice(it.second) }
+            val sel = Presets.vCodecOpts.indexOfFirst { it.first == vCodec }.coerceAtLeast(0)
+            showOptionPicker("Video codec", choices, sel) { idx ->
+                val picked = Presets.vCodecOpts[idx].first
+                if (picked != vCodec) {
+                    vCodec = picked
+                    if (vCodec == "h263" && size !in Presets.h263Sizes) {
+                        size = Presets.nearestSize(size, Presets.h263Sizes)
+                        Toast.makeText(
+                            this, "Resolution changed to $size (H.263)", Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    refreshValues()
+                }
+            }
+        }
+
+        val sizeVal = addTwoColRow("Resolution") {
+            val choices = Presets.sizeOpts.map { sz ->
+                val ok = (vCodec != "h263") || (sz in Presets.h263Sizes)
+                OptionChoice(sz, enabled = ok, disabledReason = if (!ok) "not supported" else null)
+            }
+            val sel = Presets.sizeOpts.indexOf(size).coerceAtLeast(0)
+            showOptionPicker("Resolution", choices, sel) { idx ->
+                size = Presets.sizeOpts[idx]
+                refreshValues()
+            }
+        }
+
+        val fpsVal = addTwoColRow("Frame rate") {
+            val choices = Presets.fpsOpts.map { f -> OptionChoice("$f fps") }
+            val sel = Presets.fpsOpts.indexOf(fps).coerceAtLeast(0)
+            showOptionPicker("Frame rate", choices, sel) { idx ->
+                fps = Presets.fpsOpts[idx]
+                refreshValues()
+            }
+        }
+
+        val vbrVal = addTwoColRow("Video bitrate") {
+            val choices = Presets.vBrOpts.map { OptionChoice("$it kbps") }
+            val sel = Presets.vBrOpts.indexOf(vkbps).coerceAtLeast(0)
+            showOptionPicker("Video bitrate", choices, sel) { idx ->
+                vkbps = Presets.vBrOpts[idx]
+                refreshValues()
+            }
+        }
+
+        val aCodecVal = addTwoColRow("Audio codec") {
+            val choices = Presets.aCodecOpts.map { OptionChoice(it.second) }
+            val sel = Presets.aCodecOpts.indexOfFirst { it.first == aCodec }.coerceAtLeast(0)
+            showOptionPicker("Audio codec", choices, sel) { idx ->
+                val picked = Presets.aCodecOpts[idx].first
+                if (picked != aCodec) {
+                    aCodec = picked
+                    val changes = mutableListOf<String>()
+                    val validAbr = Presets.audioBitrateOptions(aCodec)
+                    if (abr !in validAbr) {
+                        abr = Presets.nearestAudioBitrate(abr, validAbr)
+                        changes.add("$abr kbps")
+                    }
+                    val validSr = Presets.sampleRateOptions(aCodec)
+                    if (sampleRate !in validSr) {
+                        sampleRate = Presets.nearestInt(sampleRate, validSr)
+                        changes.add("$sampleRate Hz")
+                    }
+                    if (aCodec == "amr" && channels != 1) {
+                        channels = 1
+                        changes.add("Mono")
+                    }
+                    if (changes.isNotEmpty()) {
+                        val codecLabel = if (aCodec == "aac") "AAC-LC" else "AMR-NB"
+                        Toast.makeText(
+                            this,
+                            "Audio changed to ${changes.joinToString(", ")} ($codecLabel)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    refreshValues()
+                }
+            }
+        }
+
+        val abrVal = addTwoColRow("Audio bitrate") {
+            val opts = Presets.audioBitrateOptions(aCodec)
+            val choices = opts.map { OptionChoice("$it kbps") }
+            val sel = opts.indexOf(abr).coerceAtLeast(0)
+            showOptionPicker("Audio bitrate", choices, sel) { idx ->
+                abr = opts[idx]
+                refreshValues()
+            }
+        }
+
+        val srVal = addTwoColRow("Sample rate") {
+            val validSr = Presets.sampleRateOptions(aCodec)
+            val choices = Presets.allSampleRateOpts.map { sr ->
+                val ok = sr in validSr
+                OptionChoice("$sr Hz", enabled = ok, disabledReason = if (!ok) "not supported" else null)
+            }
+            val sel = Presets.allSampleRateOpts.indexOf(sampleRate).coerceAtLeast(0)
+            showOptionPicker("Sample rate", choices, sel) { idx ->
+                sampleRate = Presets.allSampleRateOpts[idx]
+                refreshValues()
+            }
+        }
+
+        val chVal = addTwoColRow("Channels") {
+            val choices = Presets.channelOpts.map { (chCount, label) ->
+                val ok = (aCodec == "aac") || (chCount == 1)
+                OptionChoice(label, enabled = ok, disabledReason = if (!ok) "not supported" else null)
+            }
+            val sel = Presets.channelOpts.indexOfFirst { it.first == channels }.coerceAtLeast(0)
+            showOptionPicker("Channels", choices, sel) { idx ->
+                channels = Presets.channelOpts[idx].first
+                refreshValues()
+            }
+        }
+
+        refreshValues = {
+            trackVal?.text = item?.audioInfo?.getOrNull(audioTrack)?.let { "$it ▾" } ?: ""
+            vCodecVal.text = (if (vCodec == "mpeg4") "MPEG-4" else "H.263") + " ▾"
+            sizeVal.text = "$size ▾"
+            fpsVal.text = "$fps fps ▾"
+            vbrVal.text = "$vkbps kbps ▾"
+            aCodecVal.text = (if (aCodec == "aac") "AAC-LC" else "AMR-NB") + " ▾"
+            abrVal.text = "$abr kbps ▾"
+            srVal.text = "$sampleRate Hz ▾"
+            chVal.text = (if (channels == 2) "Stereo" else "Mono") + " ▾"
+        }
+        refreshValues()
+
+        val scroll = ScrollView(this).apply { addView(rowsBox) }
+        container.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f))
+
+        // Footer buttons: [Use default] (for per-video) | [Cancel] [Apply]
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        if (item != null) {
+            val defBtn = Button(this).apply {
+                text = "Use default"
+                setOnClickListener {
+                    item.own = null
+                    if (item.audioInfo.size > 1) item.audioTrack = audioTrack
+                    refreshAll()
+                    dialog.dismiss()
+                }
+            }
+            styleButton(defBtn, 2)
+            defBtn.setPadding(dp(8), 0, dp(8), 0)
+            footer.addView(defBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        footer.addView(View(this), lp(w = 0, h = 1, weight = 1f))
+
+        val cancelBtn = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(cancelBtn, 2)
+        footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
+
+        val applyBtn = Button(this).apply {
+            text = "Apply"
+            setOnClickListener {
+                if (item != null) {
+                    item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels)
+                    if (item.audioInfo.size > 1) item.audioTrack = audioTrack
+                } else {
+                    p.edit()
+                        .putString("c_vcodec", vCodec)
+                        .putString("c_size", size)
+                        .putInt("c_fps", fps)
+                        .putInt("c_vbr", vkbps)
+                        .putString("c_acodec", aCodec)
+                        .putString("c_abr", abr)
+                        .putInt("c_ar", sampleRate)
+                        .putInt("c_ac", channels)
+                        .putString("preset", "custom")
+                        .apply()
+                }
+                updatePresetRow()
+                refreshAll()
+                dialog.dismiss()
+            }
+        }
+        styleButton(applyBtn, 0)
+        footer.addView(applyBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        container.addView(footer, lp(top = 14))
+        showSizedDialog(dialog)
+    }
+
+    // ---------- actions ----------
+
+    /** Stop (current), Skip (waiting, while running) or Remove (when idle). */
+    private fun onItemButton(item: Item) {
+        if (!ConvertManager.running) {
+            item.closeFd()
+            ConvertManager.queue.remove(item)
+            refreshAll()
+            return
+        }
+        item.cancel = true
+        if (item.status == "converting") ConvertManager.killCurrent()
+    }
+
+    private fun showStartWarningDialog(message: String) {
+        val (dialog, container) = createCardDialog("Before you start")
+        val body = TextView(this).apply {
+            text = message
+            textSize = 14f
+            setTextColor(c(R.color.text2))
+            setLineSpacing(dp(2).toFloat(), 1.15f)
+        }
+        val scroll = ScrollView(this).apply { addView(body) }
+        container.addView(
+            scroll,
+            lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = LinearLayout.LayoutParams.WRAP_CONTENT, weight = 1f)
+        )
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        val cancelBtn = Button(this).apply {
+            text = "Cancel"
+            setOnClickListener { dialog.dismiss() }
+        }
+        styleButton(cancelBtn, 2)
+        footer.addView(cancelBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT, end = 6))
+
+        val startAnywayBtn = Button(this).apply {
+            text = "Start anyway"
+            setOnClickListener {
+                dialog.dismiss()
+                beginService()
+            }
+        }
+        styleButton(startAnywayBtn, 0)
+        footer.addView(startAnywayBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        container.addView(footer, lp(top = 14))
+
+        showSizedDialog(dialog)
+    }
+
+    private fun onStartStop() {
+        if (ConvertManager.running) {
+            ConvertManager.cancelAll = true
+            ConvertManager.killCurrent()
+            return
+        }
+        val todo = pending()
+        if (todo.isEmpty()) {
+            logView.text = "Nothing to convert."
+            return
+        }
+
+        val warnings = mutableListOf<String>()
+        val free = freeBytes()
+        val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
+        if (free < need * 1.3 + 30L * 1024 * 1024) {
+            warnings.add(
+                "Free space is ${ConvertManager.fmtSize(free)} but the output may need about " +
+                        "${ConvertManager.fmtSize(need)}. Some videos may fail."
+            )
+        }
+        val large = todo.filter { ConvertManager.isLarge(it) }
+        if (large.isNotEmpty()) {
+            warnings.add(
+                "${large.size} large video(s) (over 1 GB or 1 hour) will take a long time." +
+                        if (!hasAllFiles())
+                            " They will also be copied to temporary storage first, which needs " +
+                                    "extra space. All-files access avoids the copy."
+                        else ""
+            )
+        }
+
+        if (warnings.isEmpty()) {
+            beginService()
+        } else {
+            showStartWarningDialog(warnings.joinToString("\n\n"))
+        }
+    }
+
+    private fun beginService() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        }
+        startForegroundService(
+            Intent(this, ConvertService::class.java).setAction(ConvertService.ACTION_START)
+        )
+    }
+}
