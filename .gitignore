@@ -2,7 +2,7 @@ build/
 .gradle/
 app/build/
 local.properties
-app/src/main/jniLibs/
+# app/src/main/jniLibs/
 
 # Never commit signing keys
 *.jks
