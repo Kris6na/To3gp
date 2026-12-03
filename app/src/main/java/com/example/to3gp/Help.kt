@@ -1,54 +1,123 @@
 package com.example.to3gp
 
-/** Text of the Help popup (the ? button). Written as "if this happens, try that". */
+/** Structured content for the Help full-screen dialog (the ? button). */
 object Help {
-    val TEXT = """
-QUICK START
-1. Tap "Add videos" (or share videos to this app from Gallery or WhatsApp).
-2. Check the Quality button. Standard is a good start.
-3. Tap "Start queue". Finished files are in Movies/3GP.
-Tip: always convert one short clip first and play it on the phone before doing a whole series.
 
-WHICH QUALITY?
-- Tiny (128x96): very old phones with tiny screens. Smallest files.
-- Standard (176x144): works on most old phones. Start here.
-- Strict (176x144, low bitrate): use it when Standard files will not play on the phone. Same picture size, but with a stricter limit that suits fussy phones.
-- Large (352x288): phones with bigger screens that play bigger videos.
-- Newer (320x240): newer feature phones. Uses a more flexible video format.
-- Custom: choose every setting yourself.
+    data class Item(val name: String, val desc: String)
 
-A VIDEO WON'T PLAY ON THE PHONE
-1. Try Strict.
-2. Still no? Try Tiny.
-3. No sound? Use AMR-NB audio (the default). It is the safest for old phones.
-4. Phone says "format not supported"? Use H.263 video with AMR-NB audio and a size of 176x144.
-5. Plays but jerky? Lower the frame rate or bitrate in Custom or in the video's Config.
+    data class Section(
+        val title: String,
+        val intro: String? = null,
+        val items: List<Item> = emptyList()
+    )
 
-WORDS EXPLAINED
-- H.263: the old video format almost every 3GP phone understands. Only 3 sizes are allowed: 128x96, 176x144, 352x288.
-- MPEG-4: a newer video format. Any size, better quality, but needs a newer phone.
-- AMR-NB: voice-quality audio, mono. Works on practically every 3GP phone. Music sounds thin.
-- AAC: better sound for music. Newer phones only.
-- Bitrate (kbps): how much data per second. Higher = better picture and bigger file, but old phones refuse bitrates that are too high.
-- FPS (frames per second): fewer frames = smaller file and less smooth.
-- Not included: H.264 video and AMR-WB audio.
-
-PER-VIDEO SETTINGS (Config button on each video)
-- Audio track: pick the language when a file has several (for example Japanese or English). Tracks are in the order of the file. If a language is not shown, convert a short test clip to find out.
-- Own settings: give one video its own codec, size and bitrate.
-- "Use default" goes back to the main Quality setting.
-- Videos without changes follow the main Quality button.
-
-SUBTITLES
-Subtitles that are separate tracks are removed (3GP phones cannot show them). For subtitles, use a file with the subtitles burned into the picture, or use an English dub.
-
-BUTTONS
-- Stop all: stops the current video and the rest of the queue.
-- Stop / Skip / Remove (on a video): stop the current one, skip a waiting one, or remove it when idle.
-- CPU: Auto is gentle while you use the phone and faster when the screen is off. Gentle is slowest but lightest. Full is fastest.
-- All files access: lets the app read videos directly. Without it, each video is copied to temporary space first, which needs extra free space.
-
-FILE SIZE
-Roughly 1 MB per minute with Standard. Tiny is about half. Large is about twice. The estimate is shown under each video.
-""".trimIndent()
+    val sections = listOf(
+        Section(
+            title = "QUALITY PRESETS",
+            items = listOf(
+                Item(
+                    "Tiny (128x96)",
+                    "For very old phones with tiny screens. Files are the smallest, about 0.4 MB per minute, but the picture is very blurry."
+                ),
+                Item(
+                    "Standard (176x144)",
+                    "The best starting point. Works on most old phones. About 1 MB per minute."
+                ),
+                Item(
+                    "Compatibility (176x144, low bitrate)",
+                    "Same size as Standard, but the video data rate is lowered. Use it if a phone plays Standard with stutter, a green screen or no picture."
+                ),
+                Item(
+                    "Large (352x288)",
+                    "For phones with bigger screens. Sharper picture, but older phones may refuse to play it. About 1.9 MB per minute."
+                ),
+                Item(
+                    "Newer (320x240)",
+                    "For feature phones from the late 2000s and later. About 1.9 MB per minute."
+                ),
+                Item(
+                    "Custom",
+                    "Choose every value yourself. Options that the chosen codec can't use are grayed out."
+                )
+            )
+        ),
+        Section(
+            title = "VIDEO CODEC",
+            items = listOf(
+                Item(
+                    "H.263",
+                    "The oldest and most widely supported video format in 3GP files. Almost every old phone can play it. It only allows fixed sizes: 128x96, 176x144 and 352x288."
+                ),
+                Item(
+                    "MPEG-4",
+                    "A newer format with better quality at the same file size. It allows more sizes (like 320x240) and frame rates, but very old phones may not play it."
+                )
+            )
+        ),
+        Section(
+            title = "RESOLUTION",
+            intro = "The width and height of the picture in pixels. Match it to the phone's screen. A bigger size looks sharper but makes a larger file and is harder for old phones to decode."
+        ),
+        Section(
+            title = "FRAME RATE",
+            intro = "How many pictures are shown per second. 15 fps is the safe choice for old phones. Higher gives smoother motion but can cause stutter on weak phones. Lower saves space, but motion looks choppy."
+        ),
+        Section(
+            title = "VIDEO BITRATE",
+            intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Old phones often fail above 128 kbps."
+        ),
+        Section(
+            title = "AUDIO",
+            items = listOf(
+                Item(
+                    "AMR-NB",
+                    "A voice-quality format made for phones. Mono, 8000 Hz only. Supported by every 3GP phone. Music sounds thin, but speech is clear."
+                ),
+                Item(
+                    "AAC-LC",
+                    "Better sound, good for music. Newer phones only. Many old phones will play the video with no sound."
+                ),
+                Item(
+                    "Audio bitrate",
+                    "Higher means clearer sound and larger files."
+                ),
+                Item(
+                    "Sample rate and channels",
+                    "Fixed by AMR-NB. With AAC-LC you can pick higher rates and stereo."
+                )
+            )
+        ),
+        Section(
+            title = "PROCESSING MODE",
+            intro = "Controls how hard your phone works during conversion.",
+            items = listOf(
+                Item(
+                    "Gentle",
+                    "1 thread, lowest priority. Slowest, but the phone stays cool and usable."
+                ),
+                Item(
+                    "Balanced",
+                    "2 threads, normal priority. A good middle choice."
+                ),
+                Item(
+                    "Fast",
+                    "4 threads. Quicker, but the phone may warm up."
+                ),
+                Item(
+                    "Maximum",
+                    "all cores, high priority. Fastest, but the phone may lag, heat up or drain the battery quickly."
+                )
+            )
+        ),
+        Section(
+            title = "TROUBLESHOOTING",
+            items = listOf(
+                Item("Video won't play", "Try Compatibility. If that fails, try Tiny."),
+                Item("Picture but no sound", "Set the audio codec to AMR-NB."),
+                Item("Picture is too blurry", "Try Large or Newer, or raise the video bitrate."),
+                Item("Conversion is too slow", "Raise the processing mode."),
+                Item("Phone gets hot or lags while converting", "Lower the processing mode.")
+            )
+        )
+    )
 }

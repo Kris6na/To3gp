@@ -1,6 +1,8 @@
 package com.example.to3gp
 
 import android.content.Context
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Output quality presets plus the user's Custom mode.
@@ -10,88 +12,237 @@ object Presets {
 
     class Preset(
         val id: String,
-        val label: String,
+        val name: String,
+        val popupTitle: String,
+        val desc: String,
         val w: Int,
         val h: Int,
         val fps: Int,
-        val codec: String,      // ffmpeg video encoder
-        val vBitrate: String,   // for ffmpeg
-        val vBps: Int,          // same, as a number (for size estimates)
-        val aBitrate: String,   // AMR-NB mode: 4.75k 5.15k 5.9k 6.7k 7.4k 7.95k 10.2k 12.2k
+        val codec: String,          // ffmpeg video encoder: h263 or mpeg4
+        val vBitrate: String,       // for ffmpeg, e.g. "128k"
+        val vBps: Int,              // same, as a number (for size estimates)
+        val aBitrate: String,       // AMR-NB mode or AAC-LC bitrate, e.g. "12.2k"
         val aBps: Int,
-        val aCodec: String = "amr"   // amr, aac or none
+        val aCodec: String = "amr", // amr, aac (legacy: none)
+        val aSampleRate: Int = 8000,
+        val aChannels: Int = 1
     ) {
         val totalBps: Int get() = vBps + aBps
+
+        val videoCodecName: String
+            get() = when (codec) {
+                "mpeg4" -> "MPEG-4"
+                else -> "H.263"
+            }
+
+        val audioCodecName: String
+            get() = when (aCodec) {
+                "aac" -> "AAC-LC"
+                "none" -> "No audio"
+                else -> "AMR-NB"
+            }
+
+        /** Approximate output size per minute in MiB (raw stream bitrate). */
+        fun mbPerMin(): String {
+            val mb = totalBps * 60.0 / 8.0 / 1048576.0
+            return String.format(Locale.US, "~%.1f MB/min", mb)
+        }
+
+        /** Compact monospace technical summary shown in popups and main screen subtitle. */
+        fun techLine(): String {
+            val vKbps = vBps / 1000
+            return if (id == "custom") {
+                val ch = if (aChannels == 2) "Stereo" else "Mono"
+                val aPart = when (aCodec) {
+                    "none" -> "No audio"
+                    else -> "$audioCodecName ${aBitrate.removeSuffix("k")}k · $ch"
+                }
+                "${w}x$h · $videoCodecName · $fps fps · $vKbps kbps · $aPart · ${mbPerMin()}"
+            } else {
+                "${w}x$h · $videoCodecName · $fps fps · $vKbps kbps · ${mbPerMin()}"
+            }
+        }
+
+        /** Concise summary for per-video overrides in the queue list. */
+        fun shortSummary(): String {
+            val aPart = when (aCodec) {
+                "none" -> "no audio"
+                "aac" -> "AAC-LC ${aBitrate} ${aSampleRate}Hz ${if (aChannels == 2) "stereo" else "mono"}"
+                else -> "AMR-NB ${aBitrate}"
+            }
+            return "${w}x$h · $videoCodecName · $fps fps · ${vBps / 1000} kbps · $aPart"
+        }
 
         /** ffmpeg audio options for this preset. */
         fun audioArgs(): List<String> = when (aCodec) {
             "none" -> listOf("-an")
-            "aac" -> listOf("-c:a", "aac", "-ar", "44100", "-ac", "1", "-b:a", aBitrate)
-            else -> listOf("-c:a", "libopencore_amrnb", "-ar", "8000", "-ac", "1", "-b:a", aBitrate)
+            "aac" -> listOf(
+                "-c:a", "aac",
+                "-profile:a", "aac_low",
+                "-ar", aSampleRate.toString(),
+                "-ac", aChannels.toString(),
+                "-b:a", aBitrate
+            )
+            else -> listOf(
+                "-c:a", "libopencore_amrnb",
+                "-ar", "8000",
+                "-ac", "1",
+                "-b:a", aBitrate
+            )
         }
     }
 
     val all = listOf(
-        Preset("tiny", "Tiny: 128x96, very old phones", 128, 96, 10, "h263", "48k", 48_000, "7.95k", 7_950),
-        Preset("std", "Standard: 176x144, most old phones", 176, 144, 15, "h263", "128k", 128_000, "12.2k", 12_200),
-        Preset("qcif64", "Strict: 176x144, low bitrate, if Standard won't play", 176, 144, 15, "h263", "48k", 48_000, "7.95k", 7_950),
-        Preset("cif", "Large: 352x288, bigger screens", 352, 288, 15, "h263", "256k", 256_000, "12.2k", 12_200),
-        Preset("qvga", "Newer: 320x240, newer feature phones", 320, 240, 15, "mpeg4", "256k", 256_000, "12.2k", 12_200)
+        Preset(
+            id = "tiny",
+            name = "Tiny",
+            popupTitle = "Tiny",
+            desc = "Very old phones. Smallest files.",
+            w = 128, h = 96, fps = 10,
+            codec = "h263", vBitrate = "48k", vBps = 48_000,
+            aBitrate = "7.95k", aBps = 7_950
+        ),
+        Preset(
+            id = "std",
+            name = "Standard",
+            popupTitle = "Standard (default)",
+            desc = "Works on most old phones.",
+            w = 176, h = 144, fps = 15,
+            codec = "h263", vBitrate = "128k", vBps = 128_000,
+            aBitrate = "12.2k", aBps = 12_200
+        ),
+        Preset(
+            id = "qcif64",
+            name = "Compatibility",
+            popupTitle = "Compatibility",
+            desc = "Try this if Standard won't play.",
+            w = 176, h = 144, fps = 15,
+            codec = "h263", vBitrate = "48k", vBps = 48_000,
+            aBitrate = "7.95k", aBps = 7_950
+        ),
+        Preset(
+            id = "cif",
+            name = "Large",
+            popupTitle = "Large",
+            desc = "Phones with bigger screens.",
+            w = 352, h = 288, fps = 15,
+            codec = "h263", vBitrate = "256k", vBps = 256_000,
+            aBitrate = "12.2k", aBps = 12_200
+        ),
+        Preset(
+            id = "qvga",
+            name = "Newer",
+            popupTitle = "Newer",
+            desc = "Newer feature phones.",
+            w = 320, h = 240, fps = 15,
+            codec = "mpeg4", vBitrate = "256k", vBps = 256_000,
+            aBitrate = "12.2k", aBps = 12_200
+        )
     )
 
-    // ---- Custom mode options (only things the bundled ffmpeg can really do) ----
-    val vCodecOpts = listOf("h263" to "H.263 (oldest phones)", "mpeg4" to "MPEG-4 (newer phones)")
-    val sizeOpts = listOf("128x96", "160x120", "176x144", "240x180", "320x240", "352x288", "480x360", "640x480")
+    // ---- Custom mode options (only formats the bundled ffmpeg can encode) ----
+    val vCodecOpts = listOf("h263" to "H.263", "mpeg4" to "MPEG-4")
+    val sizeOpts = listOf("128x96", "176x144", "320x240", "352x288")
     val h263Sizes = listOf("128x96", "176x144", "352x288")
-    val fpsOpts = listOf(10, 12, 15, 20, 24, 25, 30)
-    val vBrOpts = listOf(32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1000)   // kbps
-    val aCodecOpts = listOf(
-        "amr" to "AMR-NB (8 kHz mono, oldest phones)",
-        "aac" to "AAC (mono, newer phones)",
-        "none" to "No audio"
-    )
-    val amrBrOpts = listOf("4.75", "5.15", "5.9", "6.7", "7.4", "7.95", "10.2", "12.2")   // kbps
-    val aacBrOpts = listOf("24", "32", "48", "64", "96", "128")                          // kbps
+    val fpsOpts = listOf(5, 10, 12, 15)
+    val vBrOpts = listOf(64, 128, 192, 256, 384) // kbps
+    val aCodecOpts = listOf("amr" to "AMR-NB", "aac" to "AAC-LC")
+    val amrBrOpts = listOf("4.75", "5.15", "5.9", "6.7", "7.4", "7.95", "10.2", "12.2") // kbps
+    val aacBrOpts = listOf("32", "48", "64", "96", "128")                               // kbps
+    val allSampleRateOpts = listOf(8000, 16000, 22050, 44100)
+    val aacSampleRateOpts = listOf(16000, 22050, 44100)
+    val channelOpts = listOf(1 to "Mono", 2 to "Stereo")
 
     fun audioBitrateOptions(aCodec: String): List<String> =
         if (aCodec == "aac") aacBrOpts else amrBrOpts
 
-    fun defaultAudioBitrate(aCodec: String): String = if (aCodec == "aac") "64" else "12.2"
+    fun defaultAudioBitrate(aCodec: String): String =
+        if (aCodec == "aac") "64" else "12.2"
+
+    fun sampleRateOptions(aCodec: String): List<Int> =
+        if (aCodec == "aac") aacSampleRateOpts else listOf(8000)
+
+    fun defaultSampleRate(aCodec: String): Int =
+        if (aCodec == "aac") 44100 else 8000
+
+    fun nearestInt(target: Int, allowed: List<Int>): Int =
+        allowed.minByOrNull { abs(it - target) } ?: allowed.first()
+
+    fun nearestAudioBitrate(current: String, allowed: List<String>): String {
+        val v = current.toDoubleOrNull() ?: return allowed.first()
+        return allowed.minByOrNull { abs((it.toDoubleOrNull() ?: 0.0) - v) } ?: allowed.first()
+    }
+
+    fun nearestSize(size: String, allowed: List<String>): String {
+        if (size in allowed) return size
+        if (size == "320x240" && "176x144" in allowed) return "176x144"
+        val parts = size.split("x")
+        val area = (parts.getOrNull(0)?.toIntOrNull() ?: 176) * (parts.getOrNull(1)?.toIntOrNull() ?: 144)
+        return allowed.minByOrNull { s ->
+            val p = s.split("x")
+            abs(p[0].toInt() * p[1].toInt() - area)
+        } ?: "176x144"
+    }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
 
-    /** Builds the Custom preset from the saved settings (with safe fallbacks). */
+    /** Builds the Custom preset from saved settings (with safe fallbacks). */
     fun custom(ctx: Context): Preset {
         val p = prefs(ctx)
-        val codec = (p.getString("c_vcodec", "h263") ?: "h263").let { c -> if (vCodecOpts.any { it.first == c }) c else "h263" }
-        var size = p.getString("c_size", "176x144") ?: "176x144"
-        if (size !in sizeOpts) size = "176x144"
-        if (codec == "h263" && size !in h263Sizes) size = "176x144"
-        val fps = p.getInt("c_fps", 15).let { if (it in fpsOpts) it else 15 }
-        val vkbps = p.getInt("c_vbr", 128).let { if (it in vBrOpts) it else 128 }
-        val aCodec = (p.getString("c_acodec", "amr") ?: "amr").let { c -> if (aCodecOpts.any { it.first == c }) c else "amr" }
-        var abr = p.getString("c_abr", defaultAudioBitrate(aCodec)) ?: defaultAudioBitrate(aCodec)
-        if (abr !in audioBitrateOptions(aCodec)) abr = defaultAudioBitrate(aCodec)
+        val codec = (p.getString("c_vcodec", "h263") ?: "h263")
+            .let { c -> if (vCodecOpts.any { it.first == c }) c else "h263" }
+        val allowedSizes = if (codec == "h263") h263Sizes else sizeOpts
+        val savedSize = p.getString("c_size", "176x144") ?: "176x144"
+        val size = nearestSize(savedSize, allowedSizes)
 
-        return build(codec, size, fps, vkbps, aCodec, abr)
+        val fps = nearestInt(p.getInt("c_fps", 15), fpsOpts)
+        val vkbps = nearestInt(p.getInt("c_vbr", 128), vBrOpts)
+
+        val aCodec = (p.getString("c_acodec", "amr") ?: "amr")
+            .let { c -> if (aCodecOpts.any { it.first == c }) c else "amr" }
+        val allowedAbr = audioBitrateOptions(aCodec)
+        val savedAbr = p.getString("c_abr", defaultAudioBitrate(aCodec)) ?: defaultAudioBitrate(aCodec)
+        val abr = if (savedAbr in allowedAbr) savedAbr else nearestAudioBitrate(savedAbr, allowedAbr)
+
+        val allowedSr = sampleRateOptions(aCodec)
+        val savedSr = p.getInt("c_ar", defaultSampleRate(aCodec))
+        val sr = if (savedSr in allowedSr) savedSr else nearestInt(savedSr, allowedSr)
+
+        val savedCh = p.getInt("c_ac", 1)
+        val ch = if (aCodec == "aac" && savedCh == 2) 2 else 1
+
+        return build(codec, size, fps, vkbps, aCodec, abr, sr, ch)
     }
 
     /** Makes a preset from individual settings (used by Custom mode and per-video settings). */
-    fun build(codec: String, size: String, fps: Int, vkbps: Int, aCodec: String, abr: String): Preset {
+    fun build(
+        codec: String,
+        size: String,
+        fps: Int,
+        vkbps: Int,
+        aCodec: String,
+        abr: String,
+        sampleRate: Int = defaultSampleRate(aCodec),
+        channels: Int = 1
+    ): Preset {
         val wh = size.split("x")
         val w = wh[0].toInt()
         val h = wh[1].toInt()
         val aBps = if (aCodec == "none") 0 else (abr.toDouble() * 1000).toInt()
-        val audioTxt = when (aCodec) {
-            "none" -> "no audio"
-            "aac" -> "AAC ${abr}k"
-            else -> "AMR-NB ${abr}k"
-        }
+        val sr = if (aCodec == "aac") sampleRate else 8000
+        val ch = if (aCodec == "aac" && channels == 2) 2 else 1
         return Preset(
-            "custom",
-            "Custom: ${w}x$h, $fps fps, ${codec.uppercase()} ${vkbps}k + $audioTxt",
-            w, h, fps, codec, "${vkbps}k", vkbps * 1000,
-            if (aCodec == "none") "0" else "${abr}k", aBps, aCodec
+            id = "custom",
+            name = "Custom",
+            popupTitle = "Custom",
+            desc = "",
+            w = w, h = h, fps = fps,
+            codec = codec, vBitrate = "${vkbps}k", vBps = vkbps * 1000,
+            aBitrate = if (aCodec == "none") "0" else "${abr}k",
+            aBps = aBps,
+            aCodec = aCodec,
+            aSampleRate = sr,
+            aChannels = ch
         )
     }
 

@@ -6,11 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.ContentValues
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.media.MediaScannerConnection
@@ -19,8 +16,8 @@ import android.os.Environment
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
-import android.os.SystemClock
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.system.Os
 import android.system.OsConstants
@@ -40,15 +37,13 @@ class ConvertService : Service() {
         private const val NOTIF_ID = 1
         private const val DONE_ID = 2
         private const val MARGIN = 30L * 1024 * 1024
+        private const val PUBLISH_MIN_MS = 300L
     }
 
     private lateinit var nm: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
 
-    // live priority switching
-    @Volatile private var ffPid = -1
     @Volatile private var curAsked = 0
-    private var screenReceiver: BroadcastReceiver? = null
 
     private val durRe = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
     private val timeRe = Regex("""time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
@@ -118,18 +113,6 @@ class ConvertService : Service() {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "to3gp:convert")
             .also { it.acquire(6L * 60 * 60 * 1000) }
 
-        // Re-apply priority when the screen turns on/off (matters for Auto mode)
-        screenReceiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context?, i: Intent?) { applyPriorityNow() }
-        }
-        registerReceiver(
-            screenReceiver,
-            IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_SCREEN_OFF)
-            }
-        )
-
         ConvertManager.changed()
         Thread { work(todo) }.start()
     }
@@ -164,8 +147,6 @@ class ConvertService : Service() {
             ConvertManager.running = false
             ConvertManager.log("$summary\nFiles are in Movies/3GP")
             ConvertManager.changed()
-            try { screenReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
-            screenReceiver = null
             wakeLock?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             nm.notify(DONE_ID, doneNotification(summary))
@@ -183,28 +164,8 @@ class ConvertService : Service() {
 
     /** CPU plan: (threads, thread priority). Child ffmpeg inherits the priority. */
     private fun cpuPlan(): Pair<Int, Int> {
-        val cores = Runtime.getRuntime().availableProcessors()
-        val mode = getSharedPreferences("prefs", MODE_PRIVATE).getString("cpu_mode", "auto")
-        val screenOn = getSystemService(PowerManager::class.java).isInteractive
-        return when (mode) {
-            "gentle" -> 1 to 19
-            "full" -> cores to 0
-            else -> if (screenOn) maxOf(1, cores / 4) to 19 else cores to 10
-        }
-    }
-
-    /** Changes the priority of every ffmpeg thread while it is running. */
-    private fun applyPriorityNow() {
-        val pid = ffPid
-        if (pid <= 0 || ConvertManager.currentProc == null) return
-        val prio = cpuPlan().second
-        curAsked = prio
-        try {
-            File("/proc/$pid/task").list()?.forEach { t ->
-                val tid = t.toIntOrNull() ?: return@forEach
-                try { android.os.Process.setThreadPriority(tid, prio) } catch (e: Exception) { }
-            }
-        } catch (e: Exception) { }
+        val mode = ProcessingModes.current(this)
+        return mode.resolvedThreads() to mode.priority
     }
 
     private fun freeBytes(dir: File): Long = try {
@@ -302,7 +263,7 @@ class ConvertService : Service() {
             if (ConvertManager.cancelAll || item.cancel) return "stopped"
 
             // ---- run ffmpeg ----
-            val (threads, prio) = cpuPlan()
+            val (threads, requestedPrio) = cpuPlan()
             val t = threads.toString()
             val ffmpeg = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
             val cmd = ArrayList<String>()
@@ -324,27 +285,41 @@ class ConvertService : Service() {
                 "-maxrate", pr.vBitrate, "-bufsize", pr.vBitrate, "-threads", t
             ))
             cmd.addAll(pr.audioArgs())
-            cmd.addAll(listOf("-f", "3gp", outputPath))
+            // +faststart places the moov index at the front for old feature-phone players
+            cmd.addAll(listOf("-movflags", "+faststart", "-f", "3gp", outputPath))
+
+            // The child process inherits this thread's priority; fall back to normal (0) if OS denies negative nice
+            val appliedPrio = try {
+                android.os.Process.setThreadPriority(requestedPrio)
+                requestedPrio
+            } catch (e: Exception) {
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) } catch (_: Exception) { }
+                android.os.Process.THREAD_PRIORITY_DEFAULT
+            }
+
+            val audioDesc = when (pr.aCodec) {
+                "none" -> "no audio"
+                "aac" -> "AAC-LC ${pr.aBitrate} ${pr.aSampleRate}Hz ${if (pr.aChannels == 2) "stereo" else "mono"}"
+                else -> "AMR-NB ${pr.aBitrate} 8000Hz mono"
+            }
 
             synchronized(this) {
                 lIdx = index; lTotal = total; lName = item.name
-                lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.codec} | audio ${pr.aCodec}"
+                lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.videoCodecName} | $audioDesc"
                 lTimeSec = 0.0; lDurSec = 0.0
                 lFrame = "-"; lFps = "-"; lSize = "-"; lSpeed = "-"
                 lCpu = "measuring..."; lRam = "measuring..."; lFree = "-"
-                lMode = "${modeName()} | nice $prio (asked $prio)"
+                lMode = "${modeName()} | nice $appliedPrio (asked $requestedPrio)"
                 lThreads = "$threads set"
+                lastPublishAt = 0L
             }
             liveOn = true
 
-            // The child process inherits this thread's priority
-            android.os.Process.setThreadPriority(prio)
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             ConvertManager.currentProc = p
             if (ConvertManager.cancelAll || item.cancel) p.destroy()
-            curAsked = prio
-            ffPid = pidOf(p)
-            startMonitor(p, prio, threads)
+            curAsked = requestedPrio
+            startMonitor(p, threads)
 
             var last = ""
             var duration = 0.0
@@ -353,8 +328,9 @@ class ConvertService : Service() {
                 if (line.isNotBlank()) last = line.trim()
                 if (duration == 0.0) durRe.find(line)?.let { duration = secs(it) }
                 timeRe.find(line)?.let { m ->
+                    val tSec = secs(m)
                     synchronized(this) {
-                        lTimeSec = secs(m)
+                        lTimeSec = tSec
                         lDurSec = duration
                         frameRe.find(line)?.let { lFrame = it.groupValues[1] }
                         fpsRe.find(line)?.let { lFps = it.groupValues[1] }
@@ -362,19 +338,18 @@ class ConvertService : Service() {
                         speedRe.find(line)?.let { lSpeed = it.groupValues[1] }
                     }
                     if (duration > 0) {
-                        val pct = ((secs(m) / duration) * 100).toInt().coerceIn(0, 99)
+                        val pct = ((tSec / duration) * 100).toInt().coerceIn(0, 99)
                         if (pct != lastPct) {
                             lastPct = pct
                             ConvertManager.progress(item, pct)
                             updateNotification(index, total, item.name, pct)
                         }
                     }
-                    publish()
+                    publish(force = false)
                 }
             }
             val code = p.waitFor()
             liveOn = false
-            ffPid = -1
             ConvertManager.currentProc = null
 
             if (ConvertManager.cancelAll || item.cancel) return "stopped"
@@ -413,7 +388,6 @@ class ConvertService : Service() {
             ConvertManager.currentProc?.let { if (it.isAlive) it.destroyForcibly() }
             ConvertManager.currentProc = null
             liveOn = false
-            ffPid = -1
             tmpIn?.delete()
             tmpOut?.delete()
             partOut?.delete()   // no-op after a successful rename
@@ -437,20 +411,20 @@ class ConvertService : Service() {
     private var lFree = "-"
     private var lMode = "-"
     private var lThreads = "-"
+    private var lastPublishAt = 0L
     @Volatile private var liveOn = false
 
     private class Stat(val ticks: Long, val nice: Int, val threads: Int)
 
-    private fun modeName(): String =
-        when (getSharedPreferences("prefs", MODE_PRIVATE).getString("cpu_mode", "auto")) {
-            "gentle" -> "Gentle"
-            "full" -> "Full"
-            else -> "Auto"
-        }
+    private fun modeName(): String = ProcessingModes.current(this).name
 
     @Synchronized
-    private fun publish() {
-        if (!liveOn) return
+    private fun publish(force: Boolean = false) {
+        if (!liveOn || ConvertManager.listener == null) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastPublishAt < PUBLISH_MIN_MS) return
+        lastPublishAt = now
+
         val pct = if (lDurSec > 0) (lTimeSec / lDurSec * 100).toInt().coerceIn(0, 99) else 0
         val name = if (lName.length > 36) lName.take(35) + "..." else lName
         val timeTxt = ConvertManager.fmtDuration((lTimeSec * 1000).toLong()) +
@@ -473,7 +447,7 @@ class ConvertService : Service() {
     }
 
     /** Samples ffmpeg's CPU, RAM, nice value and thread count about every 1.5 s (only while the UI is visible). */
-    private fun startMonitor(p: Process, askedNice: Int, threadsSet: Int) {
+    private fun startMonitor(p: Process, threadsSet: Int) {
         Thread {
             val pid = pidOf(p)
             if (pid <= 0) return@Thread
@@ -515,7 +489,7 @@ class ConvertService : Service() {
                     lMode = "${modeName()} | nice ${st.nice} (asked $curAsked)"
                     lThreads = "$threadsSet set | ${st.threads} running"
                 }
-                publish()
+                publish(force = true)
             }
         }.start()
     }

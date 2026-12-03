@@ -4,33 +4,42 @@ An Android app that converts videos to 3GP for old feature phones. Select severa
 (or share them from Gallery, WhatsApp, etc.) and they run one by one as a queue.
 Output goes to `Movies/3GP`.
 
-**Presets** (tap "Quality"):
+**Quality presets** (tap "Quality preset"):
 
-| Preset | Size | FPS | Video codec |
-|---|---|---|---|
-| Tiny (very old phones) | 128x96 | 10 | H.263 |
-| Standard (default) | 176x144 | 15 | H.263 |
-| Strict (if Standard won't play) | 176x144 | 15 | H.263, total under 64 kbps |
-| Large | 352x288 | 15 | H.263 |
-| Newer (newer feature phones) | 320x240 | 15 | MPEG-4 |
+| Preset | Resolution | FPS | Video codec | Video bitrate | Approx. size |
+|---|---|---|---|---|---|
+| Tiny (very old phones) | 128x96 | 10 | H.263 | 48 kbps | ~0.4 MB/min |
+| Standard (default) | 176x144 | 15 | H.263 | 128 kbps | ~1.0 MB/min |
+| Compatibility (if Standard won't play) | 176x144 | 15 | H.263 | 48 kbps | ~0.4 MB/min |
+| Large (bigger screens) | 352x288 | 15 | H.263 | 256 kbps | ~1.9 MB/min |
+| Newer (newer feature phones) | 320x240 | 15 | MPEG-4 | 256 kbps | ~1.9 MB/min |
 
-Audio is AMR-NB, mono, 8 kHz in the built-in presets. The **CPU** button switches between Auto (gentle while
-you use the phone), Gentle and Full speed.
+Audio is AMR-NB, mono, 8000 Hz in all built-in presets, and output files are written with
+`faststart` (`moov` atom at the start) for better compatibility on old phones.
+
+**Processing mode** (tap "Processing mode"):
+- **Gentle (default):** 1 thread, lowest priority. Phone stays cool and responsive.
+- **Balanced:** 2 threads, normal priority.
+- **Fast:** 4 threads, normal priority.
+- **Maximum:** All cores, high priority.
+Thread counts are automatically capped at the device's available CPU cores.
 
 The app follows your phone's light or dark mode.
 
 Requires an arm64 phone with Android 10 or newer.
 
-The **?** button at the top opens a help guide that explains the presets, the codec terms and what to try when a video won't play.
+The **?** button at the top opens a full-screen help guide explaining the presets, codecs,
+processing modes, and troubleshooting tips.
 
-**Custom mode:** tap "Quality" and choose "Custom settings..." to pick the video codec
-(H.263 or MPEG-4), size, frame rate, video bitrate, and the audio codec (AMR-NB, AAC or no audio)
-with its bitrate. H.263 only supports 128x96, 176x144 and 352x288. H.264 and AMR-WB are not
-included in the bundled ffmpeg.
+**Custom settings:** tap "Quality preset" and choose "Custom settings..." to pick the video codec
+(H.263 or MPEG-4), resolution (128x96, 176x144, 320x240, 352x288), frame rate (5, 10, 12, 15 fps),
+video bitrate (64–384 kbps), audio codec (AMR-NB or AAC-LC), audio bitrate, sample rate, and
+channels. Options unsupported by the selected codec are grayed out and auto-snap to valid values.
+H.264 and AMR-WB are not included in the bundled ffmpeg.
 
 **Per-video settings:** every waiting video has a **Config** button. There you can pick its
 audio track (for example Japanese or English, when the file has several) and give it its own
-codec, size, frame rate and bitrate. Videos you don't change follow the main Quality setting;
+custom encoding settings. Videos you don't change follow the main Quality preset;
 "Use default" in the dialog goes back to it. Subtitles are always dropped.
 
 ## Build (no computer setup needed)
