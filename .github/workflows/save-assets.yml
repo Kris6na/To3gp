@@ -11,11 +11,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Android SDK (for NDK toolchain if compiling ffmpeg)
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools'
-
       - name: Run save_assets_in_repo.sh script
         run: bash scripts/save_assets_in_repo.sh
 
