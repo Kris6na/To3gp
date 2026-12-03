@@ -1,0 +1,37 @@
+name: Save Assets in Repo
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  save-assets:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Android SDK (for NDK toolchain if compiling ffmpeg)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Run save_assets_in_repo.sh script
+        run: |
+          bash scripts/save_assets_in_repo.sh
+
+      - name: Commit and push bundled assets back to repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git status
+          git add app/src/main/jniLibs/arm64-v8a/libffmpeg.so app/src/main/res/font/*.ttf || true
+          if git diff --staged --quiet; then
+            echo "No asset changes to commit."
+          else
+            git commit -m "chore: bundle libffmpeg.so and font assets [skip ci]"
+            git push
+          fi
+          
