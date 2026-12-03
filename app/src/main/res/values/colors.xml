@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#1E3A8A</color>
+
+    <!-- Material 3 Light baseline palette (Indigo seed; overridden by Dynamic Color on Android 12+) -->
+    <color name="md_primary">#3B5CCC</color>
+    <color name="md_onPrimary">#FFFFFF</color>
+    <color name="md_primaryContainer">#DDE2FF</color>
+    <color name="md_onPrimaryContainer">#001453</color>
+
+    <color name="md_secondary">#595E72</color>
+    <color name="md_onSecondary">#FFFFFF</color>
+    <color name="md_secondaryContainer">#DEE2F9</color>
+    <color name="md_onSecondaryContainer">#161B2C</color>
+
+    <color name="md_surface">#FAF8FF</color>
+    <color name="md_surfaceContainerLowest">#FFFFFF</color>
+    <color name="md_surfaceContainerLow">#F4F3FA</color>
+    <color name="md_surfaceContainer">#EEEDF4</color>
+    <color name="md_surfaceContainerHigh">#E8E7EF</color>
+    <color name="md_surfaceContainerHighest">#E2E2E9</color>
+
+    <color name="md_onSurface">#1A1B21</color>
+    <color name="md_onSurfaceVariant">#45464F</color>
+    <color name="md_outline">#767680</color>
+    <color name="md_outlineVariant">#C6C6D0</color>
+
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_onError">#FFFFFF</color>
+    <color name="md_errorContainer">#FFDAD6</color>
+    <color name="md_onErrorContainer">#410002</color>
+
+    <!-- Semantic status colors -->
+    <color name="success">#1B6D3D</color>
+    <color name="success_container">#C4F2D0</color>
+    <color name="warn">#8C5300</color>
+    <color name="warn_container">#FFDFB3</color>
+</resources>
