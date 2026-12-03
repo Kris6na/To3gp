@@ -33,36 +33,41 @@ processing modes, and troubleshooting tips.
 
 **Custom settings:** tap "Quality preset" and choose "Custom settings..." to pick the video codec
 (H.263 or MPEG-4), resolution (128x96, 176x144, 320x240, 352x288), frame rate (5, 10, 12, 15 fps),
-video bitrate (64–384 kbps), audio codec (AMR-NB or AAC-LC), audio bitrate, sample rate, and
+video bitrate (48–384 kbps), audio codec (AMR-NB or AAC-LC), audio bitrate, sample rate, and
 channels. Options unsupported by the selected codec are grayed out and auto-snap to valid values.
 H.264 and AMR-WB are not included in the bundled ffmpeg.
 
-**File size & thermal limits:** videos **300 MB+** are labeled **Large** (with a heads-up before starting),
+**File size, thermal & stall protection:** videos **300 MB+** are labeled **Large** (with a heads-up before starting),
 and videos **500 MB+** are labeled **Too large** and skipped automatically to avoid unnecessary load
-on Android devices. Conversion also monitors device temperature (even in the background) and stops
-automatically at **45°C** or severe OS thermal throttling—just tap **Start queue** again once cool
-to retry stopped items. Tap **Info** on any queued video to inspect its source or converted 3GP metadata.
+on Android devices. Conversion monitors device temperature (even in the background) and stops
+automatically at **45°C** or critical OS thermal throttling—just tap **Start queue** again once cool
+to retry stopped items. A watchdog also fails a stuck FFmpeg job if no progress is made (90s, or 150s
+in Gentle mode) so the rest of the queue can keep moving. Tap **Info** on any queued video to inspect
+its source or converted 3GP metadata.
 
 **Per-video settings:** every waiting video has a **Config** button. There you can pick its
-audio track (for example Japanese or English, when the file has several) and give it its own
-custom encoding settings. Videos you don't change follow the main Quality preset;
+video stream or audio track (for example Japanese or English, when the file has several) and give it
+its own custom encoding settings. Videos you don't change follow the main Quality preset;
 "Use default" in the dialog goes back to it. Subtitles are always dropped.
 
 ## Build (no computer setup needed)
 1. Push this folder to the `main` branch of a GitHub repo.
 2. Add your signing key as secrets (next section). Do this once.
 3. Open the **Actions** tab, choose **Build APK**, press **Run workflow**.
-   The first run takes ~10-15 minutes because ffmpeg is compiled; later runs are cached.
+   `libffmpeg.so` and the font assets are bundled directly in the repo, so builds skip external
+   downloads and compile the APK immediately.
 4. Download the APK from **Releases** (or the `To3gp-apk` artifact) and install it.
 
 ## Versions and releases
-- The version is `MAJOR.MINOR` from the `VERSION` file (default `1.0`) plus the workflow run number,
-  e.g. `1.0.12`. The run number goes up on every build, so each build is newer than the last.
-  To start a new release line (say 1.1), edit `VERSION` and push.
+- The version is `MAJOR.MINOR` from the `VERSION` file (currently `3.0`) plus the workflow run number,
+  e.g. `3.0.12`. The run number goes up on every build, so each build is newer than the last.
+  To start a new release line (say `3.1`), edit `VERSION` and push.
 - When you run the workflow with **Publish** ticked (the default) and your signing secrets are set,
-  it creates a GitHub Release tagged `v1.0.12` with the signed APK and a `.sha256` checksum.
+  it creates a GitHub Release tagged `v3.0.12` with the signed APK and a `.sha256` checksum.
   Find it under **Releases** on the repo page. Without signing secrets nothing is published.
 - To only test a build without publishing, untick **Publish** when you press Run workflow.
+- **Cleanup** is unticked by default. Tick it when running the workflow to prune older releases,
+  tags, and workflow runs (keeping the latest 3).
 
 ## Signing key (do this once, keep it safe)
 Every update must be signed with the same key, otherwise Android asks you to uninstall first.
@@ -89,7 +94,9 @@ If you run the workflow without the secrets, it still builds, but signs with a t
 Such an APK can be installed for testing, but can't update an app signed with your real key.
 
 ## Change ffmpeg version
-Edit `FFMPEG_TAG` in `scripts/build_ffmpeg.sh` (a tag from github.com/FFmpeg/FFmpeg), push, rebuild.
+Edit `FFMPEG_TAG` in `scripts/build_ffmpeg.sh` (a tag from github.com/FFmpeg/FFmpeg), run
+`scripts/build_ffmpeg.sh` (or `scripts/save_assets_in_repo.sh`) to rebuild
+`app/src/main/jniLibs/arm64-v8a/libffmpeg.so`, commit the updated binary, and push.
 
 ## Permissions
 - `MANAGE_EXTERNAL_STORAGE` (All files access): requested on first launch (Android 11+).
