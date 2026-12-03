@@ -1,6 +1,7 @@
-name: Clean Up Old Releases
+name: Cleanup Old Releases
+
 on:
-  workflow_dispatch: # Lets you run this manually with a button click
+  workflow_dispatch: # Runs only when you manually click "Run workflow" in the Actions tab
 
 permissions:
   contents: write
@@ -9,8 +10,13 @@ jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - uses: Nats-ji/delete-old-releases@v1
+      - name: Delete old releases
+        uses: Nats-ji/delete-old-releases@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          keep-count: 1 # Change this to how many newest releases you want to keep
+          keep-count: 1
           remove-tags: true
+          keep-old-minor-releases: false
+          include-prerelease: false
+          dry-run: false
+
