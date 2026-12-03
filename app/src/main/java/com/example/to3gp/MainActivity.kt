@@ -1154,7 +1154,6 @@ class MainActivity : AppCompatActivity() {
             makeText(
                 title,
                 sizeSp = T_PRIMARY,
-                medium = true,
                 color = if (checked) cOnSecondaryContainer else cOnSurface
             ),
             lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -1802,7 +1801,6 @@ class MainActivity : AppCompatActivity() {
                 makeText(
                     displayText,
                     sizeSp = T_PRIMARY,
-                    medium = isSel,
                     color = if (opt.enabled) (if (isSel) cOnSecondaryContainer else cOnSurface) else cOnSurfaceVariant,
                     tabular = true
                 ).apply {
