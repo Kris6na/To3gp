@@ -844,6 +844,12 @@ class MainActivity : Activity() {
                     textSize = 12f
                     setTextColor(c(R.color.warn))
                 }, lp(top = 5))
+            } else if (item.status == "stopped" && item.error != null) {
+                card.addView(TextView(this).apply {
+                    text = item.error
+                    textSize = 12f
+                    setTextColor(c(R.color.warn))
+                }, lp(top = 5))
             }
 
             // ---- Zone 3: Unified bottom action bar ----
@@ -2047,17 +2053,30 @@ class MainActivity : Activity() {
         val todo = pending()
         val skipped = skippedTooLargeCount()
         if (todo.isEmpty()) {
-            if (skipped > 0) {
-                val msg = "Nothing to convert. $skipped video(s) over 500 MB skipped automatically."
-                logView.text = msg
-                Toast.makeText(this, "Skipped $skipped video(s) over 500 MB", Toast.LENGTH_SHORT).show()
+            val msg = if (skipped > 0) {
+                "Nothing to convert. $skipped video(s) over 500 MB skipped automatically."
             } else {
-                logView.text = "Nothing to convert."
+                "Nothing to convert."
             }
+            ConvertManager.log(msg)
+            return
+        }
+
+        if (ConvertManager.isOverheating(this)) {
+            val reason = ConvertManager.thermalReason(this)
+            ConvertManager.log("Cannot start: $reason. Let phone cool down first.")
             return
         }
 
         val warnings = mutableListOf<String>()
+        if (ConvertManager.isWarm(this)) {
+            val tempC = ConvertManager.batteryTempC(this)
+            val tempNote = if (tempC > 0f) " (${ConvertManager.formatTemp(tempC)})" else ""
+            warnings.add(
+                "Phone is already warm$tempNote. Conversion will stop automatically at " +
+                        "${ConvertManager.THERMAL_STOP_C.toInt()}°C to protect the device."
+            )
+        }
         val free = freeBytes()
         val need = todo.sumOf { ConvertManager.estimateOutputBytes(it.durationMs, bpsOf(it)) }
         if (free < need * 1.3 + 30L * 1024 * 1024) {
@@ -2082,7 +2101,7 @@ class MainActivity : Activity() {
 
         if (warnings.isEmpty()) {
             if (skipped > 0) {
-                Toast.makeText(this, "Skipping $skipped video(s) over 500 MB", Toast.LENGTH_SHORT).show()
+                ConvertManager.log("Skipping $skipped video(s) over 500 MB (Too large).")
             }
             beginService()
         } else {

@@ -1,13 +1,17 @@
 package com.example.to3gp
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -165,6 +169,48 @@ object ConvertManager {
     const val LARGE_BYTES = 300L * 1024 * 1024      // 300 MB
     const val TOO_LARGE_BYTES = 500L * 1024 * 1024  // 500 MB
     const val TOO_LARGE_REASON = "Over 500 MB — skipped automatically."
+
+    const val THERMAL_WARN_C = 42.0f                // warn user before starting
+    const val THERMAL_STOP_C = 45.0f                // auto-stop conversion to protect phone
+    const val THERMAL_IMMEDIATE_C = 47.0f           // stop immediately without debounce
+
+    /** Current battery temperature in °C, or -1f if unavailable. */
+    fun batteryTempC(ctx: Context): Float = try {
+        val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        if (tenths > 0) tenths / 10f else -1f
+    } catch (e: Exception) { -1f }
+
+    /** OS thermal throttling level (API 29+). */
+    fun thermalStatus(ctx: Context): Int = try {
+        ctx.getSystemService(PowerManager::class.java).currentThermalStatus
+    } catch (e: Exception) { PowerManager.THERMAL_STATUS_NONE }
+
+    fun isOverheating(ctx: Context): Boolean {
+        val temp = batteryTempC(ctx)
+        if (temp >= THERMAL_STOP_C) return true
+        return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_SEVERE
+    }
+
+    fun isCriticalHeat(ctx: Context): Boolean {
+        val temp = batteryTempC(ctx)
+        if (temp >= THERMAL_IMMEDIATE_C) return true
+        return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_CRITICAL
+    }
+
+    fun isWarm(ctx: Context): Boolean {
+        val temp = batteryTempC(ctx)
+        if (temp >= THERMAL_WARN_C) return true
+        return thermalStatus(ctx) >= PowerManager.THERMAL_STATUS_MODERATE
+    }
+
+    fun formatTemp(tempC: Float): String = String.format(Locale.US, "%.1f°C", tempC)
+
+    fun thermalReason(ctx: Context): String {
+        val temp = batteryTempC(ctx)
+        return if (temp > 0f) "phone too hot (${formatTemp(temp)})"
+        else "device thermal throttling"
+    }
 
     fun isTooLarge(item: Item): Boolean =
         item.sizeBytes >= TOO_LARGE_BYTES

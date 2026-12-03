@@ -130,7 +130,7 @@ object Help {
                 Item("Picture but no sound", "Set the audio codec to AMR-NB."),
                 Item("Picture is too blurry", "Try Large or Newer, or raise the video bitrate."),
                 Item("Conversion is too slow", "Raise the processing mode."),
-                Item("Phone gets hot or lags while converting", "Lower the processing mode."),
+                Item("Phone gets hot or lags while converting", "Lower the processing mode. Conversion also stops automatically if the phone reaches 45°C or triggers severe thermal throttling, and can be resumed once cool."),
                 Item("Video marked Too large / skipped", "Videos 300 MB or larger are labeled Large. Videos 500 MB or larger are skipped automatically to prevent excessive load on Android.")
             )
         )

@@ -44,6 +44,8 @@ class ConvertService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
     @Volatile private var curAsked = 0
+    @Volatile private var thermalStopped = false
+    @Volatile private var thermalStopNote: String? = null
 
     private val durRe = Regex("""Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
     private val timeRe = Regex("""time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)""")
@@ -121,12 +123,21 @@ class ConvertService : Service() {
         var ok = 0
         var failed = 0
         var skipped = 0
+        thermalStopped = false
+        thermalStopNote = null
         try {
             var batch = todo
             while (batch.isNotEmpty() && !ConvertManager.cancelAll) {
                 for ((n, item) in batch.withIndex()) {
                     if (ConvertManager.cancelAll) break
                     if (item.cancel) { setStatus(item, "stopped"); continue }
+                    if (ConvertManager.isOverheating(this)) {
+                        val reason = ConvertManager.thermalReason(this)
+                        thermalStopped = true
+                        thermalStopNote = "Stopped: $reason. Let phone cool down."
+                        ConvertManager.cancelAll = true
+                        break
+                    }
                     if (item.sizeBytes <= 0) ConvertManager.ensureSize(this, item)
                     if (ConvertManager.isTooLarge(item)) {
                         setStatus(item, "skipped", ConvertManager.TOO_LARGE_REASON)
@@ -142,6 +153,7 @@ class ConvertService : Service() {
                             setStatus(item, "skipped", ConvertManager.TOO_LARGE_REASON)
                             skipped++
                         }
+                        thermalStopped -> setStatus(item, "stopped", thermalStopNote)
                         ConvertManager.cancelAll || item.cancel -> setStatus(item, "stopped")
                         else -> { setStatus(item, "failed", err); failed++ }
                     }
@@ -154,10 +166,17 @@ class ConvertService : Service() {
             ConvertManager.log("Error: ${t.message}")
         } finally {
             val skippedPart = if (skipped > 0) ", $skipped skipped" else ""
-            val summary = (if (ConvertManager.cancelAll) "Stopped. " else "Finished. ") +
-                    "$ok done, $failed failed$skippedPart."
+            val summary = when {
+                thermalStopped ->
+                    "${thermalStopNote ?: "Stopped: phone too hot."} $ok done, $failed failed$skippedPart."
+                ConvertManager.cancelAll ->
+                    "Stopped. $ok done, $failed failed$skippedPart."
+                else ->
+                    "Finished. $ok done, $failed failed$skippedPart."
+            }
             ConvertManager.running = false
-            ConvertManager.log("$summary\nFiles are in Movies/3GP")
+            val logSummary = if (ok > 0) "$summary\nFiles are in Movies/3GP" else summary
+            ConvertManager.log(logSummary)
             ConvertManager.changed()
             wakeLock?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -326,7 +345,9 @@ class ConvertService : Service() {
                 lPreset = "${pr.w}x${pr.h} | ${pr.fps} fps | ${pr.vBitrate} | ${pr.videoCodecName} | $audioDesc"
                 lTimeSec = 0.0; lDurSec = 0.0
                 lFrame = "-"; lFps = "-"; lSize = "-"; lSpeed = "-"
+                val initTemp = ConvertManager.batteryTempC(this)
                 lCpu = "measuring..."; lRam = "measuring..."; lFree = "-"
+                lTemp = if (initTemp > 0f) ConvertManager.formatTemp(initTemp) else "-"
                 lMode = "${modeName()} | nice $appliedPrio (asked $requestedPrio)"
                 lThreads = "$threads set"
                 lastPublishAt = 0L
@@ -442,6 +463,7 @@ class ConvertService : Service() {
     private var lCpu = "-"
     private var lRam = "-"
     private var lFree = "-"
+    private var lTemp = "-"
     private var lMode = "-"
     private var lThreads = "-"
     private var lastPublishAt = 0L
@@ -474,6 +496,7 @@ class ConvertService : Service() {
                     "CPU     $lCpu\n" +
                     "RAM     $lRam\n" +
                     "Free    $lFree\n" +
+                    "Temp    $lTemp\n" +
                     "Mode    $lMode\n" +
                     "Threads $lThreads"
         )
@@ -491,11 +514,29 @@ class ConvertService : Service() {
             val mi = ActivityManager.MemoryInfo()
             var lastTicks = -1L
             var lastAt = 0L
+            var hotStreak = 0
 
             while (true) {
                 try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
                 if (!p.isAlive || !liveOn) break
-                if (ConvertManager.listener == null) continue   // app not on screen: skip the work
+
+                // Thermal guard runs even when the screen is off / app is backgrounded
+                val tempC = ConvertManager.batteryTempC(this)
+                if (ConvertManager.isOverheating(this)) {
+                    hotStreak++
+                    if (hotStreak >= 2 || ConvertManager.isCriticalHeat(this)) {
+                        val reason = ConvertManager.thermalReason(this)
+                        thermalStopped = true
+                        thermalStopNote = "Stopped: $reason. Let phone cool down."
+                        ConvertManager.cancelAll = true
+                        ConvertManager.killCurrent()
+                        break
+                    }
+                } else {
+                    hotStreak = 0
+                }
+
+                if (ConvertManager.listener == null) continue   // app not on screen: skip UI telemetry
                 val st = readStat(pid) ?: continue
                 val now = SystemClock.elapsedRealtime()
 
@@ -513,12 +554,19 @@ class ConvertService : Service() {
                 val ffRam = rssKb(pid.toString())
                 val appRam = rssKb("self")
                 val disk = freeBytes(Environment.getExternalStorageDirectory())
+                val tempTxt = when {
+                    tempC > 0f && tempC >= ConvertManager.THERMAL_WARN_C ->
+                        "${ConvertManager.formatTemp(tempC)} (warm · stops at ${ConvertManager.THERMAL_STOP_C.toInt()}°C)"
+                    tempC > 0f -> ConvertManager.formatTemp(tempC)
+                    else -> "-"
+                }
 
                 synchronized(this) {
                     lCpu = cpu
                     lRam = "ffmpeg ${ffRam / 1024} MB | app ${appRam / 1024} MB"
                     lFree = "RAM ${ConvertManager.fmtSize(mi.availMem)} | " +
                             "disk ${ConvertManager.fmtSize(disk)}"
+                    lTemp = tempTxt
                     lMode = "${modeName()} | nice ${st.nice} (asked $curAsked)"
                     lThreads = "$threadsSet set | ${st.threads} running"
                 }
