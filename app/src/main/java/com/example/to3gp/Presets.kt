@@ -141,12 +141,21 @@ object Presets {
             bufMult = 4, sharpScale = true
         ),
         Preset(
+            id = "strict",
+            name = "Strict",
+            desc = "Strict old-style settings. Try this if another preset won't play.",
+            w = 176, h = 144, fps = 15,
+            codec = "h263", vBitrate = "128k", vBps = 128_000,
+            aBitrate = "12.2k", aBps = 12_200
+            // bufMult 1, default scaling: identical to the old Standard
+        ),
+        Preset(
             id = "std2",
             name = "Standard",
             isDefault = true,
             desc = "Sharper picture. Works on most old phones.",
             w = 176, h = 144, fps = 15,
-            codec = "h263", vBitrate = "160k", vBps = 160_000,
+            codec = "h263", vBitrate = "128k", vBps = 128_000,
             aBitrate = "12.2k", aBps = 12_200,
             bufMult = 4, sharpScale = true
         ),
@@ -155,7 +164,7 @@ object Presets {
             name = "Fill screen",
             desc = "Like Standard, but crops to fill the frame (no black bars).",
             w = 176, h = 144, fps = 15,
-            codec = "h263", vBitrate = "160k", vBps = 160_000,
+            codec = "h263", vBitrate = "128k", vBps = 128_000,
             aBitrate = "12.2k", aBps = 12_200,
             bufMult = 4, sharpScale = true, fit = "fill"
         ),
@@ -176,15 +185,6 @@ object Presets {
             codec = "mpeg4", vBitrate = "256k", vBps = 256_000,
             aBitrate = "12.2k", aBps = 12_200,
             bufMult = 4, sharpScale = true
-        ),
-        Preset(
-            id = "safe",
-            name = "Safe",
-            desc = "Strict old-style settings. Try this if another preset won't play.",
-            w = 176, h = 144, fps = 15,
-            codec = "h263", vBitrate = "128k", vBps = 128_000,
-            aBitrate = "12.2k", aBps = 12_200
-            // bufMult 1, default scaling: identical to the old Standard
         )
     )
 

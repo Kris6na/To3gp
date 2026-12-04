@@ -24,8 +24,12 @@ object Help {
                     "Smaller files that still look decent. About 0.8 MB per minute."
                 ),
                 Item(
+                    "Strict (176x144)",
+                    "Strict, old-style settings. Use it if a phone plays another preset with stutter, a green screen or no picture."
+                ),
+                Item(
                     "Standard (176x144)",
-                    "The best starting point: sharper picture, works on most old phones. About 1.2 to 1.4 MB per minute."
+                    "The best starting point: sharper picture, works on most old phones. About 1.0 to 1.2 MB per minute."
                 ),
                 Item(
                     "Fill screen (176x144)",
@@ -38,10 +42,6 @@ object Help {
                 Item(
                     "Newer (320x240)",
                     "For feature phones from the late 2000s and later. About 2 MB per minute."
-                ),
-                Item(
-                    "Safe (176x144)",
-                    "Strict, old-style settings. Use it if a phone plays another preset with stutter, a green screen or no picture."
                 ),
                 Item(
                     "Custom",
@@ -72,7 +72,7 @@ object Help {
         ),
         Section(
             title = "VIDEO BITRATE",
-            intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Some old phones struggle above 128 kbps. If a phone rejects Standard (160 kbps), try Safe."
+            intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Some old phones struggle above 128 kbps. If a phone rejects Standard, try Strict."
         ),
         Section(
             title = "QUALITY BUFFER",
@@ -158,7 +158,7 @@ object Help {
         Section(
             title = "TROUBLESHOOTING",
             items = listOf(
-                Item("Video won't play", "Try Safe. If that fails, try Tiny."),
+                Item("Video won't play", "Try Strict. If that fails, try Tiny."),
                 Item("Picture but no sound", "Set the audio codec to AMR-NB."),
                 Item("Picture is too blurry", "Try Fill screen for upright videos, or Large or Newer, or raise the video bitrate."),
                 Item("Conversion is too slow", "Raise the processing mode."),
