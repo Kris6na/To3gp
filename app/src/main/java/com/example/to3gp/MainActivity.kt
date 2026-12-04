@@ -1,6 +1,7 @@
 package com.example.to3gp
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -18,6 +19,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -31,6 +33,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -40,13 +43,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.res.ResourcesCompat
-import com.example.to3gp.ConvertManager.Item
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.shape.CornerFamily
@@ -57,7 +60,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var addBtn: MaterialButton
     private lateinit var startBtn: MaterialButton
     private lateinit var clearBtn: MaterialButton
-    private lateinit var permBtn: MaterialButton
+    private lateinit var permHeaderBtn: FrameLayout
+    private lateinit var permHeaderIcon: ImageView
 
     private lateinit var presetRow: MaterialCardView
     private lateinit var presetValueView: TextView
@@ -74,8 +78,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val REQ_PICK_VIDEOS = 1
         private const val REQ_NOTIF_SERVICE = 2
-        private const val REQ_NOTIF_FIRST_START = 3
+        private const val REQ_NOTIF_SETUP = 3
         private const val PREF_FIRST_START_PERMS = "first_start_perms_asked"
+        private const val PREF_KEEP_SCREEN_ON = "keep_screen_on"
 
         // Strict 3-size typography scale (Plus Jakarta Sans Regular & Medium; no Bold)
         private const val T_TITLE = 20f     // Medium: App title & dialog/sheet headers
@@ -88,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val rows = HashMap<Item, Pair<LinearProgressIndicator, TextView>>()
     private val openDialogs = mutableListOf<Dialog>()
-    private var askStorageAfterNotif = false
+    private var permScreenRefresh: (() -> Unit)? = null
 
     private val listener = object : ConvertManager.Listener {
         override fun onQueueChanged() { handler.post { refreshAll() } }
@@ -256,10 +261,6 @@ class MainActivity : AppCompatActivity() {
                 refreshAll()
             }
         }
-        permBtn = MaterialButton(this).apply {
-            text = "Grant all-files access"
-            setOnClickListener { requestAllFilesAccess() }
-        }
         summaryView = makeText(sizeSp = T_BODY, color = cOnSurfaceVariant)
         queueList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -281,7 +282,7 @@ class MainActivity : AppCompatActivity() {
             addView(logView, lp())
         }
 
-        // ---- Header: Title + centered circular Help button ----
+        // ---- Header: Title + Permissions button + Help button ----
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -290,6 +291,19 @@ class MainActivity : AppCompatActivity() {
         titles.addView(makeText("To 3GP", sizeSp = T_TITLE, color = cOnSurface))
         titles.addView(makeText("Videos for old phones", sizeSp = T_BODY, color = cOnSurfaceVariant), lp(top = 3))
         header.addView(titles, lp(w = 0, weight = 1f))
+
+        permHeaderIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_permissions)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        permHeaderBtn = FrameLayout(this).apply {
+            contentDescription = "Permissions and background settings"
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showPermissionsScreen(isFirstLaunch = false) }
+            addView(permHeaderIcon, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        }
+        header.addView(permHeaderBtn, lp(w = dp(40), h = dp(40), end = 8))
 
         val helpBtn = makeCircleIconButton(R.drawable.ic_help, "Help", tonal = true) { showHelp() }
         header.addView(helpBtn, lp(w = dp(40), h = dp(40)))
@@ -315,9 +329,6 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(presetRow, lp(top = 10))
         root.addView(modeRow, lp(top = 3))
-
-        styleM3Button(permBtn, kind = 1)
-        root.addView(permBtn, lp(top = 8))
 
         // ---- Divider separating top bar from queue area ----
         root.addView(makeDivider(0.8f), lp(h = dp(1), top = 12, bottom = 6))
@@ -346,11 +357,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         updateModeRow()
         updatePresetRow()
+        updatePermHeaderButton()
         if (savedInstanceState == null) handleShare(intent)
 
-        // Ask for notification and storage permissions sequentially on first start
+        // Show permissions landing page on first launch if any recommended permission is missing
         if (savedInstanceState == null) {
-            requestFirstStartPermissions()
+            maybeShowFirstStartPermissions()
         }
     }
 
@@ -464,11 +476,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        permBtn.visibility =
-            if (Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) View.VISIBLE else View.GONE
+        updatePermHeaderButton()
+        updateKeepScreenOnFlag()
+        permScreenRefresh?.invoke()
     }
 
     override fun onDestroy() {
+        permScreenRefresh = null
         openDialogs.toList().forEach { d ->
             try { if (d.isShowing) d.dismiss() } catch (_: Exception) { }
         }
@@ -476,32 +490,56 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // ---------- permissions ----------
+    // ---------- permissions & background ----------
 
     private fun hasAllFiles(): Boolean =
-        Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
 
     private fun hasNotifPermission(): Boolean =
         Build.VERSION.SDK_INT < 33 ||
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /**
-     * Prompts for notifications (Android 13+) then All-files storage access (Android 11+)
-     * sequentially on first app start so the Settings screen doesn't cover the notification dialog.
-     */
-    private fun requestFirstStartPermissions() {
+    private fun hasBatteryExemption(): Boolean = try {
+        val pm = getSystemService(PowerManager::class.java)
+        pm != null && pm.isIgnoringBatteryOptimizations(packageName)
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun allRecommendedPermissionsGranted(): Boolean =
+        hasNotifPermission() && hasAllFiles() && hasBatteryExemption()
+
+    private fun keepScreenOnEnabled(): Boolean =
+        prefs().getBoolean(PREF_KEEP_SCREEN_ON, false)
+
+    private fun setKeepScreenOnEnabled(enabled: Boolean) {
+        prefs().edit().putBoolean(PREF_KEEP_SCREEN_ON, enabled).apply()
+        updateKeepScreenOnFlag()
+    }
+
+    private fun updateKeepScreenOnFlag() {
+        if (keepScreenOnEnabled() && ConvertManager.running) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun updatePermHeaderButton() {
+        val missing = !allRecommendedPermissionsGranted()
+        val fill = if (missing) cWarnContainer else cSecondaryContainer
+        val fg = if (missing) cWarn else cOnSecondaryContainer
+        val ripple = ColorStateList.valueOf((fg and 0x00FFFFFF) or 0x26000000)
+        permHeaderBtn.background = RippleDrawable(ripple, shape(fill, 999), null)
+        permHeaderIcon.imageTintList = ColorStateList.valueOf(fg)
+    }
+
+    private fun maybeShowFirstStartPermissions() {
         val p = prefs()
         if (p.getBoolean(PREF_FIRST_START_PERMS, false)) return
         p.edit().putBoolean(PREF_FIRST_START_PERMS, true).apply()
-
-        val needNotif = !hasNotifPermission()
-        val needStorage = Build.VERSION.SDK_INT >= 30 && !hasAllFiles()
-        when {
-            needNotif -> {
-                askStorageAfterNotif = needStorage
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_FIRST_START)
-            }
-            needStorage -> requestAllFilesAccess()
+        if (!allRecommendedPermissionsGranted()) {
+            showPermissionsScreen(isFirstLaunch = true)
         }
     }
 
@@ -511,12 +549,8 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_NOTIF_FIRST_START && askStorageAfterNotif) {
-            askStorageAfterNotif = false
-            if (Build.VERSION.SDK_INT >= 30 && !hasAllFiles()) {
-                requestAllFilesAccess()
-            }
-        }
+        updatePermHeaderButton()
+        permScreenRefresh?.invoke()
     }
 
     private fun requestAllFilesAccess() {
@@ -531,6 +565,266 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                openAppInfo()
+            }
+        }
+    }
+
+    private fun openAppInfo() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: Exception) { }
+    }
+
+    /** Full-screen Material 3 Permissions & Background setup page. */
+    private fun showPermissionsScreen(isFirstLaunch: Boolean) {
+        val dialog = Dialog(this, R.style.AppTheme)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        trackDialog(dialog)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cSurface)
+        }
+        applySystemBarPadding(root)
+
+        // Pinned top bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(12), dp(12))
+        }
+        topBar.addView(
+            makeText("Permissions & background", sizeSp = T_TITLE, color = cOnSurface),
+            lp(w = 0, weight = 1f)
+        )
+        val topClose = makeCircleIconButton(R.drawable.ic_close, "Close", tonal = false) { dialog.dismiss() }
+        topBar.addView(topClose, lp(w = dp(40), h = dp(40)))
+        root.addView(topBar, lp())
+        root.addView(makeDivider(0.8f), lp(h = dp(1)))
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(20))
+        }
+
+        content.addView(
+            makeText(
+                "Granting these recommended permissions lets To 3GP convert reliably with the screen off and avoids temporary file copies.",
+                sizeSp = T_BODY,
+                color = cOnSurfaceVariant
+            ).apply {
+                setLineSpacing(dp(2).toFloat(), 1.25f)
+            },
+            lp(bottom = 14, start = 2, end = 2)
+        )
+
+        val cardUpdaters = mutableListOf<() -> Unit>()
+
+        fun addPermissionCard(
+            title: String,
+            desc: String,
+            isGranted: () -> Boolean,
+            onAllow: () -> Unit
+        ) {
+            val card = MaterialCardView(this).apply {
+                radius = dp(16).toFloat()
+                setCardBackgroundColor(cSurfaceContainer)
+                strokeWidth = 0
+                cardElevation = 0f
+            }
+            val inner = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            topRow.addView(
+                makeText(title, sizeSp = T_PRIMARY, color = cOnSurface),
+                lp(w = 0, weight = 1f, end = 8)
+            )
+            val statusChip = makeText(sizeSp = T_BODY, medium = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+            }
+            topRow.addView(statusChip, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            inner.addView(topRow)
+
+            inner.addView(
+                makeText(desc, sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+                    setLineSpacing(dp(2).toFloat(), 1.2f)
+                },
+                lp(top = 6)
+            )
+
+            val allowBtn = MaterialButton(this).apply {
+                text = "Allow"
+                setOnClickListener { onAllow() }
+            }
+            styleM3Button(allowBtn, kind = 1, compact = true)
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+            }
+            btnRow.addView(allowBtn, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+            inner.addView(btnRow, lp(top = 10))
+
+            card.addView(inner, lp())
+            content.addView(card, lp(bottom = 10))
+
+            cardUpdaters.add {
+                val ok = isGranted()
+                if (ok) {
+                    statusChip.text = "Granted"
+                    statusChip.setTextColor(cSuccess)
+                    statusChip.background = shape(cSuccessContainer, 999)
+                    btnRow.visibility = View.GONE
+                } else {
+                    statusChip.text = "Recommended"
+                    statusChip.setTextColor(cWarn)
+                    statusChip.background = shape(cWarnContainer, 999)
+                    btnRow.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            addPermissionCard(
+                title = "Notifications",
+                desc = "Shows live conversion progress and keeps Android from stopping active conversions.",
+                isGranted = { hasNotifPermission() },
+                onAllow = {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_SETUP)
+                }
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            addPermissionCard(
+                title = "All-files access",
+                desc = "Reads videos directly and saves to Movies/3GP without making temporary copies that eat up storage.",
+                isGranted = { hasAllFiles() },
+                onAllow = { requestAllFilesAccess() }
+            )
+        }
+
+        addPermissionCard(
+            title = "Unrestricted background activity",
+            desc = "Prevents Android from pausing or killing video conversion when your screen turns off.",
+            isGranted = { hasBatteryExemption() },
+            onAllow = { requestBatteryExemption() }
+        )
+
+        // ---- Option A: Keep screen on while converting ----
+        val screenCard = MaterialCardView(this).apply {
+            radius = dp(16).toFloat()
+            setCardBackgroundColor(cSurfaceContainer)
+            strokeWidth = 0
+            cardElevation = 0f
+        }
+        val screenInner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val screenTextCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        screenTextCol.addView(makeText("Keep screen on while converting", sizeSp = T_PRIMARY, color = cOnSurface))
+        screenTextCol.addView(
+            makeText(
+                "Keeps the screen awake only while a queue is actively converting. Useful on phones that still stop background tasks.",
+                sizeSp = T_BODY,
+                color = cOnSurfaceVariant
+            ).apply { setLineSpacing(dp(2).toFloat(), 1.2f) },
+            lp(top = 4)
+        )
+        val screenSwitch = MaterialSwitch(this).apply {
+            isChecked = keepScreenOnEnabled()
+            setOnCheckedChangeListener { _, checked ->
+                setKeepScreenOnEnabled(checked)
+            }
+        }
+        screenInner.addView(screenTextCol, lp(w = 0, weight = 1f, end = 12))
+        screenInner.addView(screenSwitch, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
+        screenCard.addView(screenInner, lp())
+        content.addView(screenCard, lp(top = 2, bottom = 8))
+
+        // Subtle OEM App Info link
+        val appInfoBtn = MaterialButton(this).apply {
+            text = "Still stopping with screen off? Open App Info"
+            setOnClickListener { openAppInfo() }
+        }
+        styleM3Button(appInfoBtn, kind = 2, compact = true)
+        content.addView(appInfoBtn, lp(top = 2))
+
+        val scroll = ScrollView(this).apply { addView(content) }
+        root.addView(scroll, lp(w = LinearLayout.LayoutParams.MATCH_PARENT, h = 0, weight = 1f))
+
+        // Pinned bottom bar
+        root.addView(makeDivider(0.8f), lp(h = dp(1)))
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(dp(18), dp(12), dp(18), dp(14))
+        }
+        val bottomBtn = MaterialButton(this).apply {
+            setOnClickListener { dialog.dismiss() }
+        }
+        bottomBar.addView(bottomBtn, lp(w = LinearLayout.LayoutParams.MATCH_PARENT))
+        root.addView(bottomBar, lp())
+
+        fun refreshScreen() {
+            cardUpdaters.forEach { it() }
+            screenSwitch.isChecked = keepScreenOnEnabled()
+            val allOk = allRecommendedPermissionsGranted()
+            if (allOk) {
+                bottomBtn.text = if (isFirstLaunch) "Continue" else "Done"
+                styleM3Button(bottomBtn, kind = 0)
+            } else {
+                bottomBtn.text = if (isFirstLaunch) "Skip for now" else "Done"
+                styleM3Button(bottomBtn, kind = 1)
+            }
+            updatePermHeaderButton()
+        }
+
+        permScreenRefresh = { refreshScreen() }
+        dialog.setOnDismissListener {
+            openDialogs.remove(dialog)
+            permScreenRefresh = null
+            updatePermHeaderButton()
+        }
+
+        refreshScreen()
+        dialog.setContentView(root)
+        dialog.window?.statusBarColor = cSurface
+        dialog.window?.navigationBarColor = cSurface
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
     }
 
     // ---------- adding videos ----------
@@ -647,6 +941,7 @@ class MainActivity : AppCompatActivity() {
         setViewEnabled(clearBtn, !r && ConvertManager.queue.isNotEmpty())
         setViewEnabled(presetRow, !r)
         setViewEnabled(modeRow, !r)
+        updateKeepScreenOnFlag()
 
         if (r) {
             styleM3Button(addBtn, kind = 1)

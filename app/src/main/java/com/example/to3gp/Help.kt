@@ -1,6 +1,5 @@
 package com.example.to3gp
 
-/** Structured content for the Help full-screen dialog (the ? button). */
 object Help {
 
     data class Item(val name: String, val desc: String)
@@ -10,7 +9,6 @@ object Help {
         val intro: String? = null,
         val items: List<Item> = emptyList()
     )
-
 
     /** Concise 1-line decision tips shown inside the Config / Custom option pickers. */
     val configTips = mapOf(
@@ -176,12 +174,23 @@ object Help {
             )
         ),
         Section(
+            title = "PERMISSIONS & BACKGROUND",
+            intro = "Tap the shield button next to ? in the top bar anytime to review permissions and background settings.",
+            items = listOf(
+                Item("Notifications", "Shows live conversion progress and keeps Android from treating the active conversion as a low-priority background task."),
+                Item("All-files access", "Reads videos directly and saves to Movies/3GP without making temporary copies that eat up storage."),
+                Item("Unrestricted background activity", "Exempts To 3GP from Android battery optimization so conversions keep running when the screen turns off."),
+                Item("Keep screen on while converting", "Optional toggle in the Permissions & background screen. Keeps the screen awake only while a queue is actively running, as a fallback on phones with aggressive background killers.")
+            )
+        ),
+        Section(
             title = "TROUBLESHOOTING",
             items = listOf(
                 Item("Video won't play", "Try Strict. If that fails, try Tiny."),
                 Item("Picture but no sound", "Set the audio codec to AMR-NB."),
                 Item("Picture is too blurry", "Try Fill screen for upright videos, or Large or Newer, or raise the video bitrate."),
                 Item("Conversion is too slow", "Raise the processing mode."),
+                Item("Conversion stops when screen turns off", "Open the Permissions & background screen (shield icon next to ?), allow Unrestricted background activity, or enable Keep screen on while converting."),
                 Item("Phone gets hot or lags while converting", "Lower the processing mode. Conversion also stops automatically if the phone reaches 45°C or triggers severe thermal throttling, and can be resumed once cool."),
                 Item("Video marked Too large / skipped", "Videos 300 MB or larger are labeled Large. Videos 500 MB or larger are skipped automatically to prevent excessive load on Android.")
             )
