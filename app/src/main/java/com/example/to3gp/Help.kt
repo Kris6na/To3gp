@@ -20,20 +20,28 @@ object Help {
                     "For very old phones with tiny screens. Files are the smallest, about 0.4 MB per minute, but the picture is very blurry."
                 ),
                 Item(
-                    "Standard (176x144)",
-                    "The best starting point. Works on most old phones. About 1 MB per minute."
+                    "Compact (176x144, 12 fps)",
+                    "Smaller files that still look decent. About 0.8 MB per minute."
                 ),
                 Item(
-                    "Compatibility (176x144, low bitrate)",
-                    "Same size as Standard, but the video data rate is lowered. Use it if a phone plays Standard with stutter, a green screen or no picture."
+                    "Standard (176x144)",
+                    "The best starting point: sharper picture, works on most old phones. About 1.2 to 1.4 MB per minute."
+                ),
+                Item(
+                    "Fill screen (176x144)",
+                    "Like Standard, but the video is cropped to fill the whole frame instead of showing black bars. Good for phone videos filmed upright."
                 ),
                 Item(
                     "Large (352x288)",
-                    "For phones with bigger screens. Sharper picture, but older phones may refuse to play it. About 1.9 MB per minute."
+                    "For phones with bigger screens. Sharper picture, but older phones may refuse to play it. About 2 MB per minute."
                 ),
                 Item(
                     "Newer (320x240)",
-                    "For feature phones from the late 2000s and later. About 1.9 MB per minute."
+                    "For feature phones from the late 2000s and later. About 2 MB per minute."
+                ),
+                Item(
+                    "Safe (176x144)",
+                    "Strict, old-style settings. Use it if a phone plays another preset with stutter, a green screen or no picture."
                 ),
                 Item(
                     "Custom",
@@ -64,7 +72,31 @@ object Help {
         ),
         Section(
             title = "VIDEO BITRATE",
-            intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Old phones often fail above 128 kbps."
+            intro = "How much data is used for each second of video, in kilobits per second. Higher means better quality and bigger files. Lower means smaller files but blocky video. Some old phones struggle above 128 kbps. If a phone rejects Standard (160 kbps), try Safe."
+        ),
+        Section(
+            title = "QUALITY BUFFER",
+            intro = "Lets busy scenes borrow data from easy ones, so the picture doesn't turn blurry when the action picks up. Bigger is smoother but makes files a little larger. Strict (1×) is the old behaviour and the safest for very old phones."
+        ),
+        Section(
+            title = "PEAK LIMIT",
+            intro = "The highest data rate allowed for a moment of video. Same as bitrate is the safest. Raising it can look better but some phones refuse files with spikes."
+        ),
+        Section(
+            title = "SCALING",
+            intro = "How the picture is shrunk to the phone's size. Sharp (Lanczos) keeps more fine detail than Standard and is on by default."
+        ),
+        Section(
+            title = "PICTURE FIT",
+            items = listOf(
+                Item("Black bars", "Shows the whole picture and fills the leftover space with black. Upright phone videos will look small."),
+                Item("Crop to fill", "Fills the whole frame and cuts off the edges. Best for videos filmed upright."),
+                Item("Stretch", "Fills the frame by squashing or stretching the picture. People will look distorted unless the video is already 4:3 or 11:9.")
+            )
+        ),
+        Section(
+            title = "START FROM",
+            intro = "In Custom settings and per-video Config, load any preset's values and then change only what you need."
         ),
         Section(
             title = "AUDIO CODEC",
@@ -126,9 +158,9 @@ object Help {
         Section(
             title = "TROUBLESHOOTING",
             items = listOf(
-                Item("Video won't play", "Try Compatibility. If that fails, try Tiny."),
+                Item("Video won't play", "Try Safe. If that fails, try Tiny."),
                 Item("Picture but no sound", "Set the audio codec to AMR-NB."),
-                Item("Picture is too blurry", "Try Large or Newer, or raise the video bitrate."),
+                Item("Picture is too blurry", "Try Fill screen for upright videos, or Large or Newer, or raise the video bitrate."),
                 Item("Conversion is too slow", "Raise the processing mode."),
                 Item("Phone gets hot or lags while converting", "Lower the processing mode. Conversion also stops automatically if the phone reaches 45°C or triggers severe thermal throttling, and can be resumed once cool."),
                 Item("Video marked Too large / skipped", "Videos 300 MB or larger are labeled Large. Videos 500 MB or larger are skipped automatically to prevent excessive load on Android.")

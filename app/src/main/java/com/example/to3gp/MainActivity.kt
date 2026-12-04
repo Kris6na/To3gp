@@ -1933,6 +1933,11 @@ class MainActivity : AppCompatActivity() {
         var sampleRate = Presets.nearestInt(cur.aSampleRate, Presets.sampleRateOptions(aCodec))
         var channels = if (aCodec == "aac" && cur.aChannels == 2) 2 else 1
 
+        var bufMult = Presets.nearestInt(cur.bufMult, Presets.bufOpts.map { it.first })
+        var maxPct = Presets.nearestInt(cur.maxPct, Presets.maxOpts.map { it.first })
+        var sharp = cur.sharpScale
+        var fit = if (Presets.fitOpts.any { it.first == cur.fit }) cur.fit else "pad"
+
         var encodingEdited = false
         var videoStream = if (item != null) item.videoStream.coerceAtLeast(0) else 0
         var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
@@ -1943,6 +1948,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val summaryView = makeText("", sizeSp = T_BODY, color = cOnSurfaceVariant)
         var sectionRowCount = 0
         var sectionCount = 0
 
@@ -2014,7 +2020,46 @@ class MainActivity : AppCompatActivity() {
             return valView
         }
 
+        fun addHint(text: String) {
+            rowsBox.addView(
+                makeText(text, sizeSp = T_BODY, color = cOnSurfaceVariant).apply { alpha = 0.85f },
+                lp(top = 2, bottom = 4, start = 2, end = 2)
+            )
+        }
+
         var refreshValues: () -> Unit = {}
+
+        // ---- START FROM PRESET ----
+        addSectionHeader("START FROM")
+        val loadVal = addTwoColRow("Preset") {
+            val choices = Presets.all.map {
+                OptionChoice("${it.name} · ${it.w}×${it.h}, ${it.fps} fps, ${it.vBps / 1000} kbps")
+            }
+            showOptionPicker("Load preset values", choices, -1) { idx ->
+                val pr = Presets.all[idx]
+                vCodec = if (pr.codec == "mpeg4") "mpeg4" else "h263"
+                size = Presets.nearestSize(
+                    "${pr.w}x${pr.h}", if (vCodec == "h263") Presets.h263Sizes else Presets.sizeOpts
+                )
+                fps = Presets.nearestInt(pr.fps, Presets.fpsOpts)
+                vkbps = Presets.nearestInt(pr.vBps / 1000, Presets.vBrOpts)
+                aCodec = if (pr.aCodec == "aac") "aac" else "amr"
+                abr = Presets.nearestAudioBitrate(
+                    pr.aBitrate.removeSuffix("k"), Presets.audioBitrateOptions(aCodec)
+                )
+                sampleRate = Presets.nearestInt(pr.aSampleRate, Presets.sampleRateOptions(aCodec))
+                channels = if (aCodec == "aac" && pr.aChannels == 2) 2 else 1
+                bufMult = Presets.nearestInt(pr.bufMult, Presets.bufOpts.map { it.first })
+                maxPct = Presets.nearestInt(pr.maxPct, Presets.maxOpts.map { it.first })
+                sharp = pr.sharpScale
+                fit = pr.fit
+                encodingEdited = true
+                Toast.makeText(this, "Loaded ${pr.name} values", Toast.LENGTH_SHORT).show()
+                refreshValues()
+            }
+        }
+        loadVal.text = "Choose…"
+        addHint("Load a preset's values here, then fine-tune them below.")
 
         // ---- VIDEO section ----
         addSectionHeader("VIDEO")
@@ -2090,6 +2135,58 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        // ---- PICTURE QUALITY section ----
+        addSectionHeader("PICTURE QUALITY")
+
+        val bufVal = addTwoColRow("Quality buffer") {
+            val choices = Presets.bufOpts.map { OptionChoice(it.second) }
+            val sel = Presets.bufOpts.indexOfFirst { it.first == bufMult }.coerceAtLeast(0)
+            showOptionPicker("Quality buffer", choices, sel) { idx ->
+                if (Presets.bufOpts[idx].first != bufMult) {
+                    bufMult = Presets.bufOpts[idx].first
+                    encodingEdited = true
+                    refreshValues()
+                }
+            }
+        }
+
+        val maxVal = addTwoColRow("Peak limit") {
+            val choices = Presets.maxOpts.map { OptionChoice(it.second) }
+            val sel = Presets.maxOpts.indexOfFirst { it.first == maxPct }.coerceAtLeast(0)
+            showOptionPicker("Peak limit", choices, sel) { idx ->
+                if (Presets.maxOpts[idx].first != maxPct) {
+                    maxPct = Presets.maxOpts[idx].first
+                    encodingEdited = true
+                    refreshValues()
+                }
+            }
+        }
+
+        val scaleVal = addTwoColRow("Scaling") {
+            val choices = Presets.scaleOpts.map { OptionChoice(it.second) }
+            val sel = Presets.scaleOpts.indexOfFirst { it.first == sharp }.coerceAtLeast(0)
+            showOptionPicker("Scaling", choices, sel) { idx ->
+                if (Presets.scaleOpts[idx].first != sharp) {
+                    sharp = Presets.scaleOpts[idx].first
+                    encodingEdited = true
+                    refreshValues()
+                }
+            }
+        }
+
+        val fitVal = addTwoColRow("Picture fit") {
+            val choices = Presets.fitOpts.map { OptionChoice(it.second) }
+            val sel = Presets.fitOpts.indexOfFirst { it.first == fit }.coerceAtLeast(0)
+            showOptionPicker("Picture fit", choices, sel) { idx ->
+                if (Presets.fitOpts[idx].first != fit) {
+                    fit = Presets.fitOpts[idx].first
+                    encodingEdited = true
+                    refreshValues()
+                }
+            }
+        }
+        addHint("A bigger buffer stops blurry dips in busy scenes but makes files a little larger. Keep Peak limit at the safest value unless a phone plays higher rates fine.")
 
         // ---- AUDIO section ----
         addSectionHeader("AUDIO")
@@ -2205,9 +2302,18 @@ class MainActivity : AppCompatActivity() {
             abrVal.text = "$abr kbps"
             srVal.text = "$sampleRate Hz"
             chVal.text = if (channels == 2) "Stereo" else "Mono"
+            bufVal.text = Presets.bufOpts.firstOrNull { it.first == bufMult }?.second ?: "$bufMult×"
+            maxVal.text = Presets.maxOpts.firstOrNull { it.first == maxPct }?.second ?: "$maxPct%"
+            scaleVal.text = Presets.scaleOpts.firstOrNull { it.first == sharp }?.second ?: "Standard"
+            fitVal.text = Presets.fitOpts.firstOrNull { it.first == fit }?.second ?: "Black bars"
+            summaryView.text = Presets.build(
+                vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels,
+                bufMult, maxPct, sharp, fit
+            ).techLine()
         }
         refreshValues()
 
+        container.addView(summaryView, lp(bottom = 8))
         val scroll = ScrollView(this).apply { addView(rowsBox) }
         container.addView(
             scroll,
@@ -2248,7 +2354,10 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 if (item != null) {
                     if (encodingEdited || item.own != null) {
-                        item.own = Presets.build(vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels)
+                        item.own = Presets.build(
+                            vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels,
+                            bufMult, maxPct, sharp, fit
+                        )
                     }
                     item.videoStream = videoStream
                     item.audioTrack = audioTrack
@@ -2262,6 +2371,10 @@ class MainActivity : AppCompatActivity() {
                         .putString("c_abr", abr)
                         .putInt("c_ar", sampleRate)
                         .putInt("c_ac", channels)
+                        .putInt("c_buf", bufMult)
+                        .putInt("c_max", maxPct)
+                        .putBoolean("c_sharp", sharp)
+                        .putString("c_fit", fit)
                         .putString("preset", "custom")
                         .apply()
                 }

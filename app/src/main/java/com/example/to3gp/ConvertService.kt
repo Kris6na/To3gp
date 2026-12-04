@@ -327,11 +327,11 @@ class ConvertService : Service() {
             cmd.addAll(listOf(
                 "-sn", "-map_metadata", "-1",
                 // fps first: later filters only process the frames that are kept
-                "-vf", "fps=${pr.fps},scale=${pr.w}:${pr.h}:force_original_aspect_ratio=decrease," +
-                        "pad=${pr.w}:${pr.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
+                "-vf", pr.videoFilter(),
                 "-c:v", pr.codec, "-b:v", pr.vBitrate,
-                // hard cap: stops bitrate spikes that make some phones refuse to play the file
-                "-maxrate", pr.vBitrate, "-bufsize", pr.vBitrate, "-threads", t
+                // hard cap on peaks (some phones refuse files with spikes); a larger buffer lets
+                // busy scenes borrow bits from easy ones so the picture doesn't go blurry
+                "-maxrate", pr.maxRate(), "-bufsize", pr.bufSize(), "-threads", t
             ))
             cmd.addAll(pr.audioArgs())
             // +faststart places the moov index at the front for old feature-phone players

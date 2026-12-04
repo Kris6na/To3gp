@@ -25,7 +25,11 @@ object Presets {
         val aBps: Int,
         val aCodec: String = "amr", // amr, aac (legacy: none)
         val aSampleRate: Int = 8000,
-        val aChannels: Int = 1
+        val aChannels: Int = 1,
+        val bufMult: Int = 1,            // ffmpeg -bufsize = bitrate x this (bigger = fewer blurry dips)
+        val maxPct: Int = 100,           // ffmpeg -maxrate = bitrate x this / 100 (100 = strict cap)
+        val sharpScale: Boolean = false, // lanczos scaling instead of the default bicubic
+        val fit: String = "pad"          // pad = black bars, fill = crop to fill, stretch = ignore aspect
     ) {
         val totalBps: Int get() = vBps + aBps
 
@@ -70,8 +74,33 @@ object Presets {
                 "aac" -> "AAC-LC ${aBitrate} ${aSampleRate}Hz ${if (aChannels == 2) "stereo" else "mono"}"
                 else -> "AMR-NB ${aBitrate}"
             }
-            return "${w}×$h · $videoCodecName · $fps fps · ${vBps / 1000} kbps · $aPart"
+            val extras = mutableListOf<String>()
+            if (bufMult > 1) extras.add("buffer ${bufMult}×")
+            if (maxPct > 100) extras.add("peak ${maxPct}%")
+            if (sharpScale) extras.add("sharp")
+            if (fit == "fill") extras.add("crop")
+            if (fit == "stretch") extras.add("stretch")
+            val tuning = if (extras.isEmpty()) "" else " · ${extras.joinToString(", ")}"
+            return "${w}×$h · $videoCodecName · $fps fps · ${vBps / 1000} kbps · $aPart$tuning"
         }
+
+        /** ffmpeg -vf chain: frame-rate drop, then scale (+pad or crop), then pixel format. */
+        fun videoFilter(): String {
+            val flags = if (sharpScale) ":flags=lanczos" else ""
+            val fitChain = when (fit) {
+                "fill" -> "scale=$w:$h:force_original_aspect_ratio=increase$flags,crop=$w:$h"
+                "stretch" -> "scale=$w:$h$flags"
+                else -> "scale=$w:$h:force_original_aspect_ratio=decrease$flags," +
+                    "pad=$w:$h:(ow-iw)/2:(oh-ih)/2"
+            }
+            return "fps=$fps,$fitChain,setsar=1,format=yuv420p"
+        }
+
+        /** ffmpeg -bufsize value, e.g. "640k". */
+        fun bufSize(): String = "${vBps * bufMult / 1000}k"
+
+        /** ffmpeg -maxrate value, e.g. "160k" (equal to the bitrate unless Peak limit is raised). */
+        fun maxRate(): String = "${vBps * maxPct / 100 / 1000}k"
 
         /** ffmpeg audio options for this preset. */
         fun audioArgs(): List<String> = when (aCodec) {
@@ -99,24 +128,36 @@ object Presets {
             desc = "Very old phones. Smallest files.",
             w = 128, h = 96, fps = 10,
             codec = "h263", vBitrate = "48k", vBps = 48_000,
-            aBitrate = "7.95k", aBps = 7_950
+            aBitrate = "7.95k", aBps = 7_950,
+            bufMult = 4, sharpScale = true
         ),
         Preset(
-            id = "std",
+            id = "compact",
+            name = "Compact",
+            desc = "Small files that still look decent.",
+            w = 176, h = 144, fps = 12,
+            codec = "h263", vBitrate = "96k", vBps = 96_000,
+            aBitrate = "7.95k", aBps = 7_950,
+            bufMult = 4, sharpScale = true
+        ),
+        Preset(
+            id = "std2",
             name = "Standard",
             isDefault = true,
-            desc = "Works on most old phones.",
+            desc = "Sharper picture. Works on most old phones.",
             w = 176, h = 144, fps = 15,
-            codec = "h263", vBitrate = "128k", vBps = 128_000,
-            aBitrate = "12.2k", aBps = 12_200
+            codec = "h263", vBitrate = "160k", vBps = 160_000,
+            aBitrate = "12.2k", aBps = 12_200,
+            bufMult = 4, sharpScale = true
         ),
         Preset(
-            id = "qcif64",
-            name = "Compatibility",
-            desc = "Try this if Standard won't play.",
+            id = "fill",
+            name = "Fill screen",
+            desc = "Like Standard, but crops to fill the frame (no black bars).",
             w = 176, h = 144, fps = 15,
-            codec = "h263", vBitrate = "48k", vBps = 48_000,
-            aBitrate = "7.95k", aBps = 7_950
+            codec = "h263", vBitrate = "160k", vBps = 160_000,
+            aBitrate = "12.2k", aBps = 12_200,
+            bufMult = 4, sharpScale = true, fit = "fill"
         ),
         Preset(
             id = "cif",
@@ -124,7 +165,8 @@ object Presets {
             desc = "Phones with bigger screens.",
             w = 352, h = 288, fps = 15,
             codec = "h263", vBitrate = "256k", vBps = 256_000,
-            aBitrate = "12.2k", aBps = 12_200
+            aBitrate = "12.2k", aBps = 12_200,
+            bufMult = 4, sharpScale = true
         ),
         Preset(
             id = "qvga",
@@ -132,7 +174,17 @@ object Presets {
             desc = "Newer feature phones.",
             w = 320, h = 240, fps = 15,
             codec = "mpeg4", vBitrate = "256k", vBps = 256_000,
+            aBitrate = "12.2k", aBps = 12_200,
+            bufMult = 4, sharpScale = true
+        ),
+        Preset(
+            id = "safe",
+            name = "Safe",
+            desc = "Strict old-style settings. Try this if another preset won't play.",
+            w = 176, h = 144, fps = 15,
+            codec = "h263", vBitrate = "128k", vBps = 128_000,
             aBitrate = "12.2k", aBps = 12_200
+            // bufMult 1, default scaling: identical to the old Standard
         )
     )
 
@@ -141,13 +193,23 @@ object Presets {
     val sizeOpts = listOf("128x96", "176x144", "320x240", "352x288")
     val h263Sizes = listOf("128x96", "176x144", "352x288")
     val fpsOpts = listOf(5, 10, 12, 15)
-    val vBrOpts = listOf(48, 64, 128, 192, 256, 384) // kbps
+    val vBrOpts = listOf(48, 64, 80, 96, 128, 160, 192, 256, 320, 384) // kbps
     val aCodecOpts = listOf("amr" to "AMR-NB", "aac" to "AAC-LC")
     val amrBrOpts = listOf("4.75", "5.15", "5.9", "6.7", "7.4", "7.95", "10.2", "12.2") // kbps
     val aacBrOpts = listOf("32", "48", "64", "96", "128")                               // kbps
     val allSampleRateOpts = listOf(8000, 16000, 22050, 44100)
     val aacSampleRateOpts = listOf(16000, 22050, 44100)
     val channelOpts = listOf(1 to "Mono", 2 to "Stereo")
+
+    // Picture-quality tuning (Custom / per-video Config)
+    val bufOpts = listOf(
+        1 to "Strict (1×)", 2 to "Balanced (2×)", 4 to "Smooth (4×)", 6 to "Extra smooth (6×)"
+    )
+    val maxOpts = listOf(
+        100 to "Same as bitrate (safest)", 125 to "Slightly higher (1.25×)", 150 to "Higher (1.5×)"
+    )
+    val scaleOpts = listOf(false to "Standard", true to "Sharp (Lanczos)")
+    val fitOpts = listOf("pad" to "Black bars", "fill" to "Crop to fill", "stretch" to "Stretch")
 
     fun audioBitrateOptions(aCodec: String): List<String> =
         if (aCodec == "aac") aacBrOpts else amrBrOpts
@@ -207,7 +269,12 @@ object Presets {
         val savedCh = p.getInt("c_ac", 1)
         val ch = if (aCodec == "aac" && savedCh == 2) 2 else 1
 
-        return build(codec, size, fps, vkbps, aCodec, abr, sr, ch)
+        val buf = nearestInt(p.getInt("c_buf", 4), bufOpts.map { it.first })
+        val maxPct = nearestInt(p.getInt("c_max", 100), maxOpts.map { it.first })
+        val sharp = p.getBoolean("c_sharp", true)
+        val fit = (p.getString("c_fit", "pad") ?: "pad").let { f -> if (fitOpts.any { it.first == f }) f else "pad" }
+
+        return build(codec, size, fps, vkbps, aCodec, abr, sr, ch, buf, maxPct, sharp, fit)
     }
 
     /** Makes a preset from individual settings (used by Custom mode and per-video settings). */
@@ -219,7 +286,11 @@ object Presets {
         aCodec: String,
         abr: String,
         sampleRate: Int = defaultSampleRate(aCodec),
-        channels: Int = 1
+        channels: Int = 1,
+        bufMult: Int = 4,
+        maxPct: Int = 100,
+        sharpScale: Boolean = true,
+        fit: String = "pad"
     ): Preset {
         val wh = size.split("x")
         val w = wh[0].toInt()
@@ -237,13 +308,18 @@ object Presets {
             aBps = aBps,
             aCodec = aCodec,
             aSampleRate = sr,
-            aChannels = ch
+            aChannels = ch,
+            bufMult = bufMult,
+            maxPct = maxPct,
+            sharpScale = sharpScale,
+            fit = fit
         )
     }
 
     fun current(ctx: Context): Preset {
-        val id = prefs(ctx).getString("preset", "std")
+        val id = prefs(ctx).getString("preset", "std2")
         if (id == "custom") return custom(ctx)
-        return all.firstOrNull { it.id == id } ?: all[1]
+        // old saved ids (std, qcif64, ...) no longer exist and fall back to the default
+        return all.firstOrNull { it.id == id } ?: all.first { it.isDefault }
     }
 }
