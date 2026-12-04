@@ -10,14 +10,14 @@ Output goes to `Movies/3GP`.
 |---|---|---|---|---|---|
 | Tiny (very old phones) | 128x96 | 10 | H.263 | 48 kbps | ~0.4 MB/min |
 | Compact (small files) | 176x144 | 12 | H.263 | 96 kbps | ~0.8 MB/min |
-| Standard (default) | 176x144 | 15 | H.263 | 160 kbps | ~1.3 MB/min |
-| Fill screen (crops, no black bars) | 176x144 | 15 | H.263 | 160 kbps | ~1.3 MB/min |
+| Strict (if another preset won't play) | 176x144 | 15 | H.263 | 128 kbps, strict | ~1.0 MB/min |
+| Standard (default) | 176x144 | 15 | H.263 | 128 kbps | ~1.0-1.2 MB/min |
+| Fill screen (crops, no black bars) | 176x144 | 15 | H.263 | 128 kbps | ~1.0-1.2 MB/min |
 | Large (bigger screens) | 352x288 | 15 | H.263 | 256 kbps | ~2 MB/min |
 | Newer (newer feature phones) | 320x240 | 15 | MPEG-4 | 256 kbps | ~2 MB/min |
-| Safe (if another preset won't play) | 176x144 | 15 | H.263 | 128 kbps, strict | ~1.0 MB/min |
 
-All presets except Safe use sharper (Lanczos) scaling and a 4x rate-control buffer, which keeps busy
-scenes from turning blurry. Safe keeps the old strict 1x buffer.
+All presets except Strict use sharper (Lanczos) scaling and a 4x rate-control buffer, which keeps busy
+scenes from turning blurry. Strict keeps the old strict 1x buffer.
 
 Audio is AMR-NB, mono, 8000 Hz in all built-in presets, and output files are written with
 `faststart` (`moov` atom at the start) for better compatibility on old phones.
