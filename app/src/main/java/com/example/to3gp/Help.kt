@@ -11,6 +11,26 @@ object Help {
         val items: List<Item> = emptyList()
     )
 
+
+    /** Concise 1-line decision tips shown inside the Config / Custom option pickers. */
+    val configTips = mapOf(
+        "preset" to "Load any preset's values as a starting point, then fine-tune below.",
+        "video_stream" to "Choose which video stream to convert when the file has more than one.",
+        "v_codec" to "H.263 works on almost every old phone; MPEG-4 looks better on newer ones.",
+        "resolution" to "Match the phone's screen. Bigger looks sharper but is harder to decode.",
+        "fps" to "15 fps is safest for old phones. Lower saves space; higher can stutter.",
+        "v_bitrate" to "Higher looks sharper with larger files. Some old phones struggle above 128 kbps.",
+        "buffer" to "Lets busy scenes borrow bits from easy ones. Strict (1×) is safest for very old phones.",
+        "peak" to "Highest momentary bitrate allowed. Same as bitrate is safest; higher can be rejected.",
+        "scaling" to "Sharp (Lanczos) keeps more fine detail when shrinking the picture.",
+        "fit" to "Black bars shows the whole frame; Crop fills the screen (great for vertical videos).",
+        "audio_track" to "Choose which audio language or track to keep.",
+        "a_codec" to "AMR-NB works on every 3GP phone; AAC-LC sounds better but only on newer phones.",
+        "a_bitrate" to "Higher sounds clearer. 12.2 kbps is best for AMR-NB; 64 kbps is balanced for AAC-LC.",
+        "sample_rate" to "Higher keeps more detail. AMR-NB is fixed at 8000 Hz; try 22050 Hz if 44100 Hz fails.",
+        "channels" to "Mono is required for AMR-NB and single-speaker phones; Stereo is AAC-LC only."
+    )
+
     val sections = listOf(
         Section(
             title = "QUALITY PRESETS",

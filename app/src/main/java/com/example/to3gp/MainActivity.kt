@@ -1813,9 +1813,18 @@ class MainActivity : AppCompatActivity() {
         title: String,
         options: List<OptionChoice>,
         selectedIndex: Int,
+        tip: String? = null,
         onPick: (Int) -> Unit
     ) {
         val (dialog, container) = createM3Dialog(title)
+        if (!tip.isNullOrBlank()) {
+            container.addView(
+                makeText(tip, sizeSp = T_BODY, color = cOnSurfaceVariant).apply {
+                    setLineSpacing(dp(1).toFloat(), 1.2f)
+                },
+                lp(bottom = 12, start = 2, end = 2)
+            )
+        }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         options.forEachIndexed { idx, opt ->
@@ -1939,6 +1948,7 @@ class MainActivity : AppCompatActivity() {
         var fit = if (Presets.fitOpts.any { it.first == cur.fit }) cur.fit else "pad"
 
         var encodingEdited = false
+        var selectedPresetLabel = "Presets"
         var videoStream = if (item != null) item.videoStream.coerceAtLeast(0) else 0
         var audioTrack = if (item != null) item.audioTrack.coerceAtLeast(0) else 0
 
@@ -1947,38 +1957,10 @@ class MainActivity : AppCompatActivity() {
             subtitle = item?.name
         )
 
-        val rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val summaryView = makeText("", sizeSp = T_BODY, color = cOnSurfaceVariant)
-        var sectionRowCount = 0
-        var sectionCount = 0
-
-        fun addSectionHeader(title: String) {
-            if (sectionCount > 0) {
-                rowsBox.addView(makeDivider(0.55f), lp(h = dp(1), top = 8, bottom = 10))
+        fun addTwoColRow(target: LinearLayout, label: String, onClick: () -> Unit): TextView {
+            if (target.childCount > 0) {
+                target.addView(makeDivider(0.38f), lp(h = dp(1)))
             }
-            sectionCount++
-            sectionRowCount = 0
-            val hdr = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(2), dp(2), dp(6))
-            }
-            hdr.addView(
-                View(this).apply { background = shape(cPrimary, 2) },
-                lp(w = dp(3), h = dp(11), end = 8)
-            )
-            hdr.addView(
-                makeText(title, sizeSp = T_BODY, medium = true, color = cPrimary),
-                lp(w = LinearLayout.LayoutParams.WRAP_CONTENT)
-            )
-            rowsBox.addView(hdr, lp())
-        }
-
-        fun addTwoColRow(label: String, onClick: () -> Unit): TextView {
-            if (sectionRowCount > 0) {
-                rowsBox.addView(makeDivider(0.38f), lp(h = dp(1)))
-            }
-            sectionRowCount++
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2016,26 +1998,25 @@ class MainActivity : AppCompatActivity() {
             chip.addView(dropIcon, lp(w = dp(16), h = dp(16), start = 3))
 
             row.addView(chip, lp(w = LinearLayout.LayoutParams.WRAP_CONTENT))
-            rowsBox.addView(row, lp())
+            target.addView(row, lp())
             return valView
-        }
-
-        fun addHint(text: String) {
-            rowsBox.addView(
-                makeText(text, sizeSp = T_BODY, color = cOnSurfaceVariant).apply { alpha = 0.85f },
-                lp(top = 2, bottom = 4, start = 2, end = 2)
-            )
         }
 
         var refreshValues: () -> Unit = {}
 
-        // ---- START FROM PRESET ----
-        addSectionHeader("START FROM")
-        val loadVal = addTwoColRow("Preset") {
+        // ---- Top preset selector row (always visible above section tabs) ----
+        val presetHeaderBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val loadVal = addTwoColRow(presetHeaderBox, "Select preset to config") {
             val choices = Presets.all.map {
                 OptionChoice("${it.name} · ${it.w}×${it.h}, ${it.fps} fps, ${it.vBps / 1000} kbps")
             }
-            showOptionPicker("Load preset values", choices, -1) { idx ->
+            val selIdx = Presets.all.indexOfFirst { it.name == selectedPresetLabel }
+            showOptionPicker(
+                title = "Select preset to config",
+                options = choices,
+                selectedIndex = selIdx,
+                tip = Help.configTips["preset"]
+            ) { idx ->
                 val pr = Presets.all[idx]
                 vCodec = if (pr.codec == "mpeg4") "mpeg4" else "h263"
                 size = Presets.nearestSize(
@@ -2054,23 +2035,68 @@ class MainActivity : AppCompatActivity() {
                 sharp = pr.sharpScale
                 fit = pr.fit
                 encodingEdited = true
+                selectedPresetLabel = pr.name
                 Toast.makeText(this, "Loaded ${pr.name} values", Toast.LENGTH_SHORT).show()
                 refreshValues()
             }
         }
-        loadVal.text = "Choose…"
-        addHint("Load a preset's values here, then fine-tune them below.")
+        container.addView(presetHeaderBox, lp(bottom = 10))
 
-        // ---- VIDEO section ----
-        addSectionHeader("VIDEO")
+        // ---- M3 Segmented pill tabs: [ Video | Quality | Audio ] ----
+        var activeTab = 0
+        val tabWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = shape(cSurfaceLow, 999, cOutlineVariant)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        val videoBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val qualityBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val audioBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val tabBoxes = listOf(videoBox, qualityBox, audioBox)
+        val tabButtons = mutableListOf<TextView>()
 
+        fun updateTabs() {
+            tabButtons.forEachIndexed { idx, tv ->
+                val active = (idx == activeTab)
+                tv.setTextColor(if (active) cOnPrimary else cOnSurfaceVariant)
+                tv.background = if (active) shape(cPrimary, 999) else null
+            }
+            tabBoxes.forEachIndexed { idx, box ->
+                box.visibility = if (idx == activeTab) View.VISIBLE else View.GONE
+            }
+        }
+
+        listOf("Video", "Quality", "Audio").forEachIndexed { idx, title ->
+            val tv = makeText(title, sizeSp = T_BODY, medium = true, color = cOnSurfaceVariant).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    if (activeTab != idx) {
+                        activeTab = idx
+                        updateTabs()
+                    }
+                }
+            }
+            tabButtons.add(tv)
+            tabWrap.addView(tv, lp(w = 0, weight = 1f))
+        }
+        container.addView(tabWrap, lp(bottom = 10))
+
+        // ---- VIDEO tab ----
         val vStreamVal: TextView? = if (item != null && item.videoInfo.size > 1) {
-            addTwoColRow("Video stream") {
+            addTwoColRow(videoBox, "Video stream") {
                 val streams = item.videoInfo
                 if (streams.size > 1) {
                     videoStream = videoStream.coerceIn(0, streams.size - 1)
                     val choices = streams.map { OptionChoice(it) }
-                    showOptionPicker("Video stream", choices, videoStream) { idx ->
+                    showOptionPicker(
+                        title = "Video stream",
+                        options = choices,
+                        selectedIndex = videoStream,
+                        tip = Help.configTips["video_stream"]
+                    ) { idx ->
                         videoStream = idx
                         refreshValues()
                     }
@@ -2078,10 +2104,15 @@ class MainActivity : AppCompatActivity() {
             }
         } else null
 
-        val vCodecVal = addTwoColRow("Video codec") {
+        val vCodecVal = addTwoColRow(videoBox, "Video codec") {
             val choices = Presets.vCodecOpts.map { OptionChoice(it.second) }
             val sel = Presets.vCodecOpts.indexOfFirst { it.first == vCodec }.coerceAtLeast(0)
-            showOptionPicker("Video codec", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Video codec",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["v_codec"]
+            ) { idx ->
                 val picked = Presets.vCodecOpts[idx].first
                 if (picked != vCodec) {
                     vCodec = picked
@@ -2097,13 +2128,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val sizeVal = addTwoColRow("Resolution") {
+        val sizeVal = addTwoColRow(videoBox, "Resolution") {
             val choices = Presets.sizeOpts.map { sz ->
                 val ok = (vCodec != "h263") || (sz in Presets.h263Sizes)
                 OptionChoice(sz.replace('x', '×'), enabled = ok, disabledReason = if (!ok) "not supported" else null)
             }
             val sel = Presets.sizeOpts.indexOf(size).coerceAtLeast(0)
-            showOptionPicker("Resolution", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Resolution",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["resolution"]
+            ) { idx ->
                 if (Presets.sizeOpts[idx] != size) {
                     size = Presets.sizeOpts[idx]
                     encodingEdited = true
@@ -2112,10 +2148,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val fpsVal = addTwoColRow("Frame rate") {
+        val fpsVal = addTwoColRow(videoBox, "Frame rate") {
             val choices = Presets.fpsOpts.map { f -> OptionChoice("$f fps") }
             val sel = Presets.fpsOpts.indexOf(fps).coerceAtLeast(0)
-            showOptionPicker("Frame rate", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Frame rate",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["fps"]
+            ) { idx ->
                 if (Presets.fpsOpts[idx] != fps) {
                     fps = Presets.fpsOpts[idx]
                     encodingEdited = true
@@ -2124,10 +2165,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val vbrVal = addTwoColRow("Video bitrate") {
+        val vbrVal = addTwoColRow(videoBox, "Video bitrate") {
             val choices = Presets.vBrOpts.map { OptionChoice("$it kbps") }
             val sel = Presets.vBrOpts.indexOf(vkbps).coerceAtLeast(0)
-            showOptionPicker("Video bitrate", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Video bitrate",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["v_bitrate"]
+            ) { idx ->
                 if (Presets.vBrOpts[idx] != vkbps) {
                     vkbps = Presets.vBrOpts[idx]
                     encodingEdited = true
@@ -2136,13 +2182,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ---- PICTURE QUALITY section ----
-        addSectionHeader("PICTURE QUALITY")
-
-        val bufVal = addTwoColRow("Quality buffer") {
+        // ---- QUALITY tab ----
+        val bufVal = addTwoColRow(qualityBox, "Quality buffer") {
             val choices = Presets.bufOpts.map { OptionChoice(it.second) }
             val sel = Presets.bufOpts.indexOfFirst { it.first == bufMult }.coerceAtLeast(0)
-            showOptionPicker("Quality buffer", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Quality buffer",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["buffer"]
+            ) { idx ->
                 if (Presets.bufOpts[idx].first != bufMult) {
                     bufMult = Presets.bufOpts[idx].first
                     encodingEdited = true
@@ -2151,10 +2200,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val maxVal = addTwoColRow("Peak limit") {
+        val maxVal = addTwoColRow(qualityBox, "Peak limit") {
             val choices = Presets.maxOpts.map { OptionChoice(it.second) }
             val sel = Presets.maxOpts.indexOfFirst { it.first == maxPct }.coerceAtLeast(0)
-            showOptionPicker("Peak limit", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Peak limit",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["peak"]
+            ) { idx ->
                 if (Presets.maxOpts[idx].first != maxPct) {
                     maxPct = Presets.maxOpts[idx].first
                     encodingEdited = true
@@ -2163,10 +2217,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val scaleVal = addTwoColRow("Scaling") {
+        val scaleVal = addTwoColRow(qualityBox, "Scaling") {
             val choices = Presets.scaleOpts.map { OptionChoice(it.second) }
             val sel = Presets.scaleOpts.indexOfFirst { it.first == sharp }.coerceAtLeast(0)
-            showOptionPicker("Scaling", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Scaling",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["scaling"]
+            ) { idx ->
                 if (Presets.scaleOpts[idx].first != sharp) {
                     sharp = Presets.scaleOpts[idx].first
                     encodingEdited = true
@@ -2175,10 +2234,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val fitVal = addTwoColRow("Picture fit") {
+        val fitVal = addTwoColRow(qualityBox, "Picture fit") {
             val choices = Presets.fitOpts.map { OptionChoice(it.second) }
             val sel = Presets.fitOpts.indexOfFirst { it.first == fit }.coerceAtLeast(0)
-            showOptionPicker("Picture fit", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Picture fit",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["fit"]
+            ) { idx ->
                 if (Presets.fitOpts[idx].first != fit) {
                     fit = Presets.fitOpts[idx].first
                     encodingEdited = true
@@ -2186,18 +2250,20 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        addHint("A bigger buffer stops blurry dips in busy scenes but makes files a little larger. Keep Peak limit at the safest value unless a phone plays higher rates fine.")
 
-        // ---- AUDIO section ----
-        addSectionHeader("AUDIO")
-
+        // ---- AUDIO tab ----
         val trackVal: TextView? = if (item != null && item.audioInfo.size > 1) {
-            addTwoColRow("Audio track") {
+            addTwoColRow(audioBox, "Audio track") {
                 val tracks = item.audioInfo
                 if (tracks.size > 1) {
                     audioTrack = audioTrack.coerceIn(0, tracks.size - 1)
                     val choices = tracks.map { OptionChoice(it) }
-                    showOptionPicker("Audio track", choices, audioTrack) { idx ->
+                    showOptionPicker(
+                        title = "Audio track",
+                        options = choices,
+                        selectedIndex = audioTrack,
+                        tip = Help.configTips["audio_track"]
+                    ) { idx ->
                         audioTrack = idx
                         refreshValues()
                     }
@@ -2205,10 +2271,15 @@ class MainActivity : AppCompatActivity() {
             }
         } else null
 
-        val aCodecVal = addTwoColRow("Audio codec") {
+        val aCodecVal = addTwoColRow(audioBox, "Audio codec") {
             val choices = Presets.aCodecOpts.map { OptionChoice(it.second) }
             val sel = Presets.aCodecOpts.indexOfFirst { it.first == aCodec }.coerceAtLeast(0)
-            showOptionPicker("Audio codec", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Audio codec",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["a_codec"]
+            ) { idx ->
                 val picked = Presets.aCodecOpts[idx].first
                 if (picked != aCodec) {
                     aCodec = picked
@@ -2241,11 +2312,16 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val abrVal = addTwoColRow("Audio bitrate") {
+        val abrVal = addTwoColRow(audioBox, "Audio bitrate") {
             val opts = Presets.audioBitrateOptions(aCodec)
             val choices = opts.map { OptionChoice("$it kbps") }
             val sel = opts.indexOf(abr).coerceAtLeast(0)
-            showOptionPicker("Audio bitrate", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Audio bitrate",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["a_bitrate"]
+            ) { idx ->
                 if (opts[idx] != abr) {
                     abr = opts[idx]
                     encodingEdited = true
@@ -2254,14 +2330,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val srVal = addTwoColRow("Sample rate") {
+        val srVal = addTwoColRow(audioBox, "Sample rate") {
             val validSr = Presets.sampleRateOptions(aCodec)
             val choices = Presets.allSampleRateOpts.map { sr ->
                 val ok = sr in validSr
                 OptionChoice("$sr Hz", enabled = ok, disabledReason = if (!ok) "not supported" else null)
             }
             val sel = Presets.allSampleRateOpts.indexOf(sampleRate).coerceAtLeast(0)
-            showOptionPicker("Sample rate", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Sample rate",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["sample_rate"]
+            ) { idx ->
                 if (Presets.allSampleRateOpts[idx] != sampleRate) {
                     sampleRate = Presets.allSampleRateOpts[idx]
                     encodingEdited = true
@@ -2270,13 +2351,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val chVal = addTwoColRow("Channels") {
+        val chVal = addTwoColRow(audioBox, "Channels") {
             val choices = Presets.channelOpts.map { (chCount, label) ->
                 val ok = (aCodec == "aac") || (chCount == 1)
                 OptionChoice(label, enabled = ok, disabledReason = if (!ok) "not supported" else null)
             }
             val sel = Presets.channelOpts.indexOfFirst { it.first == channels }.coerceAtLeast(0)
-            showOptionPicker("Channels", choices, sel) { idx ->
+            showOptionPicker(
+                title = "Channels",
+                options = choices,
+                selectedIndex = sel,
+                tip = Help.configTips["channels"]
+            ) { idx ->
                 if (Presets.channelOpts[idx].first != channels) {
                     channels = Presets.channelOpts[idx].first
                     encodingEdited = true
@@ -2286,6 +2372,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshValues = {
+            loadVal.text = selectedPresetLabel
             if (item != null && vStreamVal != null && item.videoInfo.isNotEmpty()) {
                 val idx = videoStream.coerceIn(0, item.videoInfo.size - 1)
                 vStreamVal.text = item.videoInfo[idx]
@@ -2306,14 +2393,16 @@ class MainActivity : AppCompatActivity() {
             maxVal.text = Presets.maxOpts.firstOrNull { it.first == maxPct }?.second ?: "$maxPct%"
             scaleVal.text = Presets.scaleOpts.firstOrNull { it.first == sharp }?.second ?: "Standard"
             fitVal.text = Presets.fitOpts.firstOrNull { it.first == fit }?.second ?: "Black bars"
-            summaryView.text = Presets.build(
-                vCodec, size, fps, vkbps, aCodec, abr, sampleRate, channels,
-                bufMult, maxPct, sharp, fit
-            ).techLine()
         }
         refreshValues()
+        updateTabs()
 
-        container.addView(summaryView, lp(bottom = 8))
+        val rowsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(videoBox, lp())
+            addView(qualityBox, lp())
+            addView(audioBox, lp())
+        }
         val scroll = ScrollView(this).apply { addView(rowsBox) }
         container.addView(
             scroll,
